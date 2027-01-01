@@ -49,6 +49,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scan  # noqa: E402  (scan.py lives next to this file)
+import preset as pst  # noqa: E402
 from extras import (volume_profile, fib_levels, divergence, candle_patterns,  # noqa: E402
                     vwap_series, donchian)
 
@@ -548,20 +549,34 @@ def eval_user_spec(spec, S, i):
 #  Public API
 # --------------------------------------------------------------------------- #
 
-def evaluate_all(S, i, user_specs=None, only=None, regime_filter=True, adx_trend_threshold=ADX_TREND_THRESHOLD):
+def evaluate_all(S, i, user_specs=None, only=None, regime_filter=True, adx_trend_threshold=ADX_TREND_THRESHOLD,
+                 direction_filter=None, allowed=None):
     """Returns list of {name, style, dir, strength, reason}. With regime_filter=True a strategy only fires
-    in its own market regime (ADX >= threshold for trend strategies, ADX < threshold for range strategies)."""
+    in its own market regime (ADX >= threshold for trend strategies, ADX < threshold for range strategies).
+    direction_filter="ema200": LONG signals only above EMA200, SHORT only below it.
+    allowed=[names]: whitelist of built-in strategies (others are reported as blocked)."""
     out = []
     reg = market_regime(S, i, adx_trend_threshold)
     for name, (style, fn) in BUILTINS.items():
         if only and name not in only:
+            continue
+        if allowed is not None and name not in allowed:
+            out.append({"name": name, "style": style, "dir": 0, "strength": 0,
+                        "reason": "not in allowed list for this timeframe/preset"})
             continue
         if regime_filter and not regime_ok(S, i, name, adx_trend_threshold):
             out.append({"name": name, "style": style, "dir": 0, "strength": 0,
                         "reason": "regime mismatch: ADX says %s, strategy needs %s" % (reg, REGIME.get(name, "any"))})
             continue
         r = fn(S, i)
-        out.append({"name": name, "style": style, "dir": r["dir"], "strength": r["strength"], "reason": r["reason"]})
+        d = r["dir"]
+        reason = r["reason"]
+        if d and direction_filter == "ema200":
+            e200 = S["ema200"][i] if S.get("ema200") else None
+            close = S["c"][i]
+            if e200 is not None and ((d == 1 and close < e200) or (d == -1 and close > e200)):
+                d, reason = 0, "direction filter: %s against EMA200" % ("LONG" if r["dir"] == 1 else "SHORT")
+        out.append({"name": name, "style": style, "dir": d, "strength": r["strength"] if d else 0, "reason": reason})
     for spec in (user_specs or []):
         r = eval_user_spec(spec, S, i)
         out.append({"name": spec.get("name", "user"), "style": spec.get("style", "user"), "dir": r["dir"],
@@ -596,6 +611,8 @@ def main():
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--no-regime-filter", action="store_true", help="evaluate strategies in every market regime")
     ap.add_argument("--adx-trend", type=float, default=ADX_TREND_THRESHOLD, help="ADX threshold between ranging and trending")
+    ap.add_argument("--direction-filter", choices=["none", "ema200"], default="none", help="trade only with the EMA200 direction")
+    ap.add_argument("--preset", help="apply a preset from preset.py (e.g. 'edge') — whitelist per timeframe, EMA200 direction, ADX gate, excluded agent winners")
     ap.add_argument("--list", action="store_true", help="list built-in strategies")
     ap.add_argument("--template", help="write an example user strategy JSON here")
     a = ap.parse_args()
@@ -623,7 +640,14 @@ def main():
         specs += load_user_specs(a.user)
     if a.user_dir:
         specs += load_user_specs(a.user_dir)
-    sigs = evaluate_all(S, i, specs, regime_filter=not a.no_regime_filter, adx_trend_threshold=a.adx_trend)
+    pre = pst.get_preset(a.preset) if a.preset else None
+    allowed = pst.allowed_for(pre, a.timeframe) if pre else None
+    direction_filter = (pre or {}).get("direction_filter") if pre else (None if a.direction_filter == "none" else a.direction_filter)
+    adx_thresh = (pre or {}).get("adx_min", a.adx_trend) if pre else a.adx_trend
+    sigs = evaluate_all(S, i, specs, regime_filter=not a.no_regime_filter, adx_trend_threshold=adx_thresh,
+                        direction_filter=direction_filter, allowed=allowed)
+    if pre:
+        sigs = pst.filter_signals(sigs, S, i, a.timeframe, pre, adx=adx_thresh)
     cons = consensus(sigs)
     symbol = a.symbol or os.path.splitext(os.path.basename(a.file))[0]
 
@@ -632,10 +656,11 @@ def main():
                          indent=1, ensure_ascii=False))
         return
 
-    print("STRATEGY SCAN  %s  %s   price %s  (%d candles)   regime=%s (ADX %.1f)%s" % (
-        symbol, a.timeframe, c[-1], len(c), market_regime(S, i, a.adx_trend),
+    print("STRATEGY SCAN  %s  %s   price %s  (%d candles)   regime=%s (ADX %.1f)%s%s" % (
+        symbol, a.timeframe, c[-1], len(c), market_regime(S, i, adx_thresh),
         (S["adx"][i] if S["adx"][i] is not None else float("nan")),
-        "" if not a.no_regime_filter else "  [regime filter OFF]"))
+        "" if not a.no_regime_filter else "  [regime filter OFF]",
+        ("  preset=%s" % pre["name"]) if pre else ""))
     print("%-24s %-20s %-6s %-9s %s" % ("STRATEGY", "STYLE", "SIGNAL", "STRENGTH", "WHY"))
     active = 0
     for s in sigs:

@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scan  # noqa: E402
 import strategies as st  # noqa: E402
+import preset as pst  # noqa: E402
 from broker import PaperBroker, MT5Broker  # noqa: E402
 try:
     import agents  # noqa: E402
@@ -62,6 +63,7 @@ DEFAULTS = {
     "strategy_filter": [],            # optional list of strategy names used for the consensus (empty = all)
     "override_score": 7.5,            # a scan score >= this overrides an opposing strategy consensus
     "user_strategies": "",
+    "preset": "",              # "" = off; "edge" = 1d/4h whitelist + EMA200 direction + ADX gate + 4-agent verdict
     "dry_run": True,
     "interval": 60,
     "journal": "trades.csv",
@@ -91,6 +93,10 @@ class Bot:
             os.environ["FEEDBACK_DIR"] = os.path.dirname(os.path.abspath(self.cfg.get("journal") or "trades.csv"))
         except Exception:  # noqa: BLE001
             pass
+        try:
+            self.preset = pst.get_preset(self.cfg.get("preset")) if self.cfg.get("preset") else None
+        except KeyError:
+            self.preset = None
         self.broker = self._make_broker()
         self.user_specs = []
         if self.cfg.get("user_strategies"):
@@ -174,6 +180,8 @@ class Bot:
         flt = self.cfg.get("strategy_filter") or []
         if flt:
             sigs = [x for x in sigs if x["name"] in flt or x.get("user")]
+        if self.preset:
+            sigs = pst.filter_signals(sigs, S, len(c) - 1, self.cfg["timeframe"], self.preset)
         cons = st.consensus(sigs)
         return {"scan": r, "signals": sigs, "consensus": cons, "S": S, "data": (t, o, h, l, c, v)}
 
@@ -301,13 +309,37 @@ class Bot:
         if float(self.state.get("day_r", 0)) <= float(cfg["daily_loss_limit_r"]):
             self.log("%s: skip — daily loss limit reached (%.2fR)" % (symbol, self.state["day_r"])); return
 
+        # preset gates (edge preset: 1d/4h whitelist, EMA200 direction, ADX gate, 4-agent verdict)
+        if self.preset:
+            allowed = pst.allowed_for(self.preset, cfg["timeframe"])
+            if allowed is not None and len(allowed) == 0:
+                return
+            pre = self.preset
+            if pre.get("direction_filter") == "ema200":
+                e200 = r["indicators"].get("ema200")
+                if e200 is not None and ((bias == "LONG" and price < e200) or (bias == "SHORT" and price > e200)):
+                    self.log("%s: preset blocks %s — against EMA200" % (symbol, bias)); return
+            if pre.get("adx_min") is not None and r["indicators"].get("adx14") is not None and r["indicators"]["adx14"] < pre["adx_min"]:
+                self.log("%s: preset blocks — ADX %.1f < %.0f" % (symbol, r["indicators"]["adx14"], pre["adx_min"])); return
+            if pre.get("require_verdict") and agents is not None:
+                try:
+                    dt, do, dh, dl, dc, dv = analysis["data"]
+                    ctx = agents.build_ctx(dt, do, dh, dl, dc, dv, symbol, cfg["timeframe"])
+                    ar = agents.run_agents(ctx, preset=pre)
+                    vb = ar["verdict"]["bias"]
+                    if vb != bias:
+                        self.log("%s: preset blocks — 4-agent verdict is %s (scan says %s)" % (symbol, vb, bias)); return
+                except Exception as e:  # noqa: BLE001
+                    self.log("%s: preset verdict check failed: %s" % (symbol, e)); return
+
         # decision: scan bias and strategy consensus must not contradict
         side = None
         why = ""
         ovr = float(cfg.get("override_score", 7.5))
-        if bias == "LONG" and score >= cfg["min_score"] and (cons["bias"] != "SHORT" or score >= ovr):
+        min_score = max(float(cfg["min_score"]), float((self.preset or {}).get("min_score", 0) or 0))
+        if bias == "LONG" and score >= min_score and (cons["bias"] != "SHORT" or score >= ovr):
             side, why = "buy", "scan score %.1f + consensus %s" % (score, cons["bias"])
-        elif bias == "SHORT" and score >= cfg["min_score"] and (cons["bias"] != "LONG" or score >= ovr):
+        elif bias == "SHORT" and score >= min_score and (cons["bias"] != "LONG" or score >= ovr):
             side, why = "sell", "scan score %.1f + consensus %s" % (score, cons["bias"])
         elif cons["bias"] == "LONG" and (bias != "SHORT" or score >= ovr):
             side, why = "buy", "strategy consensus LONG (score %.1f)" % score

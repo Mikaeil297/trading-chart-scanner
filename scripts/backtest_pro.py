@@ -36,6 +36,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scan  # noqa: E402
 import strategies as st  # noqa: E402
+import preset as pst  # noqa: E402
 
 
 def stop_distance(spec, S, i, entry, direction):
@@ -64,7 +65,8 @@ def target_r(spec, default_rr):
 
 
 def simulate(S, sig_fn, spec, rr=1.5, max_bars=60, fee_bps=4.0, slip_bps=2.0, spread_bps=0.0,
-             warmup=60, start=0, end=None, entry_mode="open", limit_bps=10.0, limit_wait=1):
+             warmup=60, start=0, end=None, entry_mode="open", limit_bps=10.0, limit_wait=1,
+             trail_after_r=0.0, trail_atr=0.0):
     """Run the strategy over bars [start, end). Returns trades.
 
     entry_mode:
@@ -110,11 +112,20 @@ def simulate(S, sig_fn, spec, rr=1.5, max_bars=60, fee_bps=4.0, slip_bps=2.0, sp
         target = entry + d * dist * tg
         cost_r = (2 * cost_bps / 10000.0) * entry / dist
         exit_i, exit_p, result, why, mae, mfe = None, None, None, None, 0.0, 0.0
+        atr0 = S["atr"][j0] if S.get("atr") else None
+        best = h[j0] if d == 1 else l[j0]     # best price seen so far (entry bar included)
         for j in range(j0 + 1, min(end, j0 + 1 + max_bars)):
+            # optional trailing stop: after +trail_after_r move to break-even and trail by trail_atr x ATR
+            if trail_after_r and trail_atr and atr0:
+                if d == 1 and (best - entry) / dist >= trail_after_r:
+                    stop = max(stop, entry, best - trail_atr * atr0)
+                elif d == -1 and (entry - best) / dist >= trail_after_r:
+                    stop = min(stop, entry, best + trail_atr * atr0)
             # MAE / MFE in R (adverse / favourable excursion)
             if d == 1:
                 mae = max(mae, (entry - l[j]) / dist)
                 mfe = max(mfe, (h[j] - entry) / dist)
+                best = max(best, h[j])
                 if l[j] <= stop:
                     exit_i, exit_p, result, why = j, stop, -1.0 - cost_r, "stop"
                     break
@@ -124,6 +135,7 @@ def simulate(S, sig_fn, spec, rr=1.5, max_bars=60, fee_bps=4.0, slip_bps=2.0, sp
             else:
                 mae = max(mae, (h[j] - entry) / dist)
                 mfe = max(mfe, (entry - l[j]) / dist)
+                best = min(best, l[j])
                 if h[j] >= stop:
                     exit_i, exit_p, result, why = j, stop, -1.0 - cost_r, "stop"
                     break
@@ -253,6 +265,13 @@ def main():
     ap.add_argument("--limit-wait", type=int, default=1, help="bars the limit order waits for a fill")
     ap.add_argument("--cost-report", action="store_true", help="also run with zero costs and print the cost drag")
     ap.add_argument("--no-regime-filter", action="store_true", help="ignore the ADX market-regime filter (built-ins)")
+    ap.add_argument("--direction-filter", choices=["none", "ema200"], default="none",
+                    help="only take LONGs above EMA200 and SHORTs below EMA200")
+    ap.add_argument("--preset", help="apply a preset from preset.py (e.g. 'edge': whitelist, EMA200 direction, ADX gate)")
+    ap.add_argument("--timeframe", default="", help="timeframe label (used by presets, e.g. 1d / 4h)")
+    ap.add_argument("--trail-after-r", type=float, default=0.0,
+                    help="after this many R in profit move the stop to break-even and start trailing (0 = off)")
+    ap.add_argument("--trail-atr", type=float, default=0.0, help="trailing distance in ATR (used with --trail-after-r)")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
 
@@ -263,30 +282,53 @@ def main():
         raise SystemExit("need at least 100 candles")
 
     spec, name = None, None
+    pre = pst.get_preset(a.preset) if a.preset else None
+    tf_label = a.timeframe or ("1d" if pre else "")
+    allowed = pst.allowed_for(pre, tf_label) if pre else None
+    direction = (pre or {}).get("direction_filter") if pre else (None if a.direction_filter == "none" else a.direction_filter)
+    adx_min = (pre or {}).get("adx_min") if pre else None
+
     if a.user:
         spec = st.load_user_specs(a.user)[0]
-        sig_fn = lambda S, i: st.eval_user_spec(spec, S, i)  # noqa: E731
+        base_fn = lambda S, i: st.eval_user_spec(spec, S, i)  # noqa: E731
         name = spec.get("name")
+        strategy_name = None
     else:
         if a.strategy not in st.BUILTINS:
             raise SystemExit("unknown strategy %r (see strategies.py --list)" % a.strategy)
-        fn = st.BUILTINS[a.strategy][1]
-        if a.no_regime_filter:
-            sig_fn = lambda S, i: fn(S, i)  # noqa: E731
-        else:
-            sig_fn = lambda S, i: fn(S, i) if st.regime_ok(S, i, a.strategy) else {"dir": 0, "strength": 0, "reason": "regime mismatch"}  # noqa: E731
+        if allowed is not None and a.strategy not in allowed:
+            raise SystemExit("strategy %s is not whitelisted by preset %s for %s (allowed: %s)" % (
+                a.strategy, pre["name"], tf_label, ", ".join(allowed) or "none"))
+        base_fn = st.BUILTINS[a.strategy][1]
         name = a.strategy
+        strategy_name = a.strategy
+
+    def sig_fn(S, i, _base=base_fn, _name=strategy_name):
+        if adx_min is not None and S["adx"][i] is not None and S["adx"][i] < adx_min:
+            return {"dir": 0, "strength": 0, "reason": "ADX below preset minimum"}
+        if _name and not a.no_regime_filter and not st.regime_ok(S, i, _name):
+            return {"dir": 0, "strength": 0, "reason": "regime mismatch"}
+        r = _base(S, i)
+        d = r["dir"]
+        if d and direction == "ema200":
+            e200 = S["ema200"][i] if S.get("ema200") else None
+            close = S["c"][i]
+            if e200 is not None and ((d == 1 and close < e200) or (d == -1 and close > e200)):
+                return {"dir": 0, "strength": 0, "reason": "direction filter (EMA200)"}
+        return r
 
     S = st.build_series(o, h, l, c, v)
     n = len(c)
     kw = dict(rr=a.rr, max_bars=a.max_bars, fee_bps=a.fee_bps, slip_bps=a.slip_bps, spread_bps=a.spread_bps,
-              entry_mode=a.entry_mode, limit_bps=a.limit_bps, limit_wait=a.limit_wait)
+              entry_mode=a.entry_mode, limit_bps=a.limit_bps, limit_wait=a.limit_wait,
+              trail_after_r=a.trail_after_r, trail_atr=a.trail_atr)
 
     trades = simulate(S, sig_fn, spec, **kw)
     stt = metrics(trades, a.balance, a.risk_pct, bars_span=n)
-    out = {"strategy": name, "file": os.path.basename(a.file), "candles": n, "costs": {
-        "fee_bps": a.fee_bps, "slip_bps": a.slip_bps, "spread_bps": a.spread_bps,
-        "entry_mode": a.entry_mode},
+    out = {"strategy": name, "file": os.path.basename(a.file), "candles": n,
+        "preset": pre["name"] if pre else None, "timeframe": tf_label or None,
+        "costs": {"fee_bps": a.fee_bps, "slip_bps": a.slip_bps, "spread_bps": a.spread_bps,
+                  "entry_mode": a.entry_mode, "trail_after_r": a.trail_after_r, "trail_atr": a.trail_atr},
         "stats": stt, "trades": trades}
 
     if a.cost_report:
@@ -313,8 +355,10 @@ def main():
         print(json.dumps(out, indent=1, ensure_ascii=False))
         return
 
-    print("PRO BACKTEST  %s  file=%s  candles=%d  costs: fee %.1fbps + slip %.1fbps + spread %.1fbps (per side)" % (
-        name, os.path.basename(a.file), n, a.fee_bps, a.slip_bps, a.spread_bps))
+    print("PRO BACKTEST  %s  file=%s  candles=%d  costs: fee %.1fbps + slip %.1fbps + spread %.1fbps (per side)%s%s" % (
+        name, os.path.basename(a.file), n, a.fee_bps, a.slip_bps, a.spread_bps,
+        ("  preset=%s (%s)" % (pre["name"], tf_label)) if pre else "",
+        ("  trail>=%.1fR x%.1fATR" % (a.trail_after_r, a.trail_atr)) if a.trail_after_r and a.trail_atr else ""))
     if not stt.get("trades"):
         print("No trades generated."); return
     s = stt

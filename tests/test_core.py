@@ -23,6 +23,8 @@ import portfolio  # noqa: E402
 import validate_data  # noqa: E402
 import datastore  # noqa: E402
 import feedback  # noqa: E402
+import preset as pst  # noqa: E402
+import mc_accounts  # noqa: E402
 
 
 def synth(n=300, seed=11, drift=0.0008, vol=0.012, start=100.0):
@@ -135,6 +137,37 @@ class TestRegimeFilter(unittest.TestCase):
         self.assertIsInstance(tr_lim, list)
         if tr_lim:
             self.assertEqual(tr_lim[0].get("entry_mode"), "limit")
+
+
+class TestEdgePreset(unittest.TestCase):
+    def test_preset_filters(self):
+        t, o, h, l, c, v = synth(300, seed=8, drift=0.002)
+        S = st.build_series(o, h, l, c, v)
+        i = len(c) - 1
+        pre = pst.get_preset("edge")
+        sigs = st.evaluate_all(S, i)
+        # the preset disables 1h entirely
+        f1h = pst.filter_signals(sigs, S, i, "1h", pre)
+        self.assertTrue(all(x["dir"] == 0 for x in f1h))
+        # whatever fires on 1d must agree with the EMA200 direction filter
+        f1d = pst.filter_signals(sigs, S, i, "1d", pre)
+        e200 = S["ema200"][i]
+        for x in f1d:
+            if x["dir"] == 1 and e200 is not None:
+                self.assertGreaterEqual(S["c"][i], e200)
+            if x["dir"] == -1 and e200 is not None:
+                self.assertLessEqual(S["c"][i], e200)
+        # an excluded debate winner becomes NEUTRAL
+        v, why = pst.apply_to_verdict({"bias": "LONG", "winner": "mean_reversion"}, S, i, pre)
+        self.assertEqual(v["bias"], "NEUTRAL")
+        self.assertIn("excluded", why)
+
+    def test_mc_accounts(self):
+        pool = [1.0] * 10 + [-1.0] * 10
+        r = mc_accounts.simulate_accounts(pool, 20, 200, 1000.0, 1.0, 1)
+        self.assertEqual(r["n"], 200)
+        self.assertAlmostEqual(r["median_final"], 1000.0, delta=200.0)
+        self.assertGreaterEqual(r["pct_profit"] + r["pct_loss"], 99.0)
 
 
 class TestBacktest(unittest.TestCase):

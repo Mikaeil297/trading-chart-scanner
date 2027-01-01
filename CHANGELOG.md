@@ -3,6 +3,23 @@
 All notable changes to **trading-chart-scanner** are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · [Semantic Versioning](https://semver.org/).
 
+## [4.4.0] — 2026-12-31
+
+### Added — the `edge` preset and Monte-Carlo account simulation (from the 109k-trade study)
+- `preset.py`: preset registry with `edge` — EMA200 direction filter, ADX ≥ 20 gate, per-timeframe strategy
+  whitelist (1d: rsi_mean_reversion, trend_pullback_ema20, donchian_breakout, ma_ribbon_pullback, smc_order_block;
+  4h: rsi_mean_reversion; 1h: off), excluded debate winner `mean_reversion`, required 4-agent verdict,
+  min score 6.5, risk 0.5 %.
+- `strategies.py`: `--preset edge`, `--direction-filter ema200` (blocked signals show `preset:` reasons).
+- `agents.py`: `--preset edge` — excluded winner or EMA200 conflict → NEUTRAL (`preset_reason`).
+- `backtest_pro.py`: `--preset`, `--timeframe`, `--direction-filter ema200`, `--trail-after-r` + `--trail-atr`
+  (break-even + ATR trailing after 1R).
+- `bot.py`: `"preset": "edge"` in config → whitelist, EMA200 direction, ADX gate, requires the 4-agent verdict.
+- `mc_accounts.py`: 5,000-account Monte Carlo (trades sampled with replacement, compounded at risk %) →
+  `*_mc_results.csv`, `*_equity_hist.png`, `*_equity_curve.png`, `*_report.html`.
+- `references/edge-preset.md` — evidence table, preset rules, validation checklist.
+- Tests: 18 passing (preset filters + Monte-Carlo accounts).
+
 ## [4.3.0] — 2026-12-31
 
 ### Added — cost-aware & regime-aware analysis

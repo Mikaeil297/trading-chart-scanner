@@ -38,6 +38,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scan  # noqa: E402
 import strategies as st  # noqa: E402
+import preset as pst  # noqa: E402
 
 AGENT_META = {
     "trend_momentum": ("Trend & Momentum Analyst",
@@ -76,7 +77,7 @@ def build_ctx(t, o, h, l, c, v, symbol, tf):
 def _plan_from_scan(ctx, bias):
     r = ctx["scan"]
     p = r.get("plan")
-    if p and ((bias == "LONG" and r.get("bias") == "LONG") or (bias == "SHORT" and r.get("bias") == "SHORT")):
+    if p and p.get("tp") and ((bias == "LONG" and r.get("bias") == "LONG") or (bias == "SHORT" and r.get("bias") == "SHORT")):
         return {"entry": round((p["entry_low"] + p["entry_high"]) / 2, 6), "stop": p["stop"],
                 "targets": p["tp"][:2], "rr": p["rr"][0] if p["rr"] else None}
     price, A = ctx["price"], ctx["atr"]
@@ -475,10 +476,14 @@ def judge(ctx, revised):
 #  Report
 # --------------------------------------------------------------------------- #
 
-def run_agents(ctx):
+def run_agents(ctx, preset=None):
     r1 = [fn(ctx) for fn in AGENTS.values()]
     revised, challenges = debate(ctx, r1)
     verdict = judge(ctx, revised)
+    if preset:
+        verdict, preason = pst.apply_to_verdict(verdict, ctx.get("S"), ctx.get("i", 0), preset)
+        if preason:
+            verdict["preset_reason"] = preason
     plan = None
     if verdict["bias"] != "NEUTRAL":
         win = next((v for v in revised if v["agent"] == verdict["winner"]), None)
@@ -599,7 +604,7 @@ def normalise_verdict(v):
     return out
 
 
-def vote_from_dir(d, ctx, verbose=True):
+def vote_from_dir(d, ctx, verbose=True, preset=None):
     files = sorted(f for f in glob.glob(os.path.join(d, "verdict_*.json"))
                    if os.path.basename(f) != "verdict_schema.json")
     verdicts = []
@@ -610,6 +615,10 @@ def vote_from_dir(d, ctx, verbose=True):
         raise SystemExit("no verdict_*.json files in %s" % d)
     revised, challenges = debate(ctx, verdicts)
     verdict = judge(ctx, revised)
+    if preset:
+        verdict, preason = pst.apply_to_verdict(verdict, ctx.get("S"), ctx.get("i", 0), preset)
+        if preason:
+            verdict["preset_reason"] = preason
     plan = None
     if verdict["bias"] != "NEUTRAL":
         win = next((v for v in revised if v["agent"] == verdict["winner"]), None)
@@ -629,11 +638,12 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     r = sub.add_parser("run"); r.add_argument("file"); r.add_argument("--symbol"); r.add_argument("--timeframe", default="1h")
-    r.add_argument("--json", action="store_true")
+    r.add_argument("--json", action="store_true"); r.add_argument("--preset", help="apply a preset from preset.py (e.g. edge)")
     p = sub.add_parser("prompts"); p.add_argument("file"); p.add_argument("--symbol"); p.add_argument("--timeframe", default="1h")
     p.add_argument("--out", default="agent_briefs")
     v = sub.add_parser("vote"); v.add_argument("--dir", required=True); v.add_argument("file", nargs="?")
     v.add_argument("--symbol"); v.add_argument("--timeframe", default="1h"); v.add_argument("--json", action="store_true")
+    v.add_argument("--preset", help="apply a preset from preset.py (e.g. edge)")
 
     a = ap.parse_args()
 
@@ -657,7 +667,7 @@ def main():
             sym = a.symbol or os.path.splitext(os.path.basename(a.file))[0]
             t, o, h, l, c, vv = scan.load_any(a.file)
             ctx = build_ctx(t, o, h, l, c, vv, sym, a.timeframe)
-        res = vote_from_dir(a.dir, ctx)
+        res = vote_from_dir(a.dir, ctx, preset=pst.get_preset(a.preset) if a.preset else None)
         print(json.dumps(res, indent=1, ensure_ascii=False) if a.json else report(res))
         return
 
@@ -665,7 +675,7 @@ def main():
     t, o, h, l, c, vv = scan.load_any(a.file)
     sym = a.symbol or os.path.splitext(os.path.basename(a.file))[0]
     ctx = build_ctx(t, o, h, l, c, vv, sym, a.timeframe)
-    res = run_agents(ctx)
+    res = run_agents(ctx, preset=pst.get_preset(a.preset) if a.preset else None)
     print(json.dumps(res, indent=1, ensure_ascii=False) if a.json else report(res))
 
 

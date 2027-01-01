@@ -1,10 +1,10 @@
 ---
 name: trading-chart-scanner
-description: Scans a trading chart (screenshot image or OHLCV data) with any analysis style — technical, price action, SMC/ICT, Wyckoff, Elliott, harmonic, volume profile, sentiment, fundamental — runs 30 well-known strategies plus the user's own JSON strategies, holds a 4-agent debate (trend & momentum, SMC structure, mean-reversion, volume & risk) that cross-examines wrong claims and scores the best verdict, applies a market-regime filter (ADX: trend strategies only in trends, mean-reversion only in ranges), draws support/resistance, supply/demand, FVG and order blocks on the chart, gives entry, stop, targets, R:R, position size and full capital management, backtests with costs + walk-forward + Monte Carlo, optimises parameters, checks portfolio risk (correlation, VaR, stress), enforces risk guardrails, connects to MetaTrader 5 (data + live orders) and TradingView (webhook alerts + candles), runs risk-guarded auto-trader bots, and learns from stop-losses: a post-mortem asks the user why the stop hit, writes user mistakes into the journal, records analysis mistakes as lessons and (with permission) practises the 4 agents on historical data to recalibrate their weights. Use when the user says "scan this chart", "analyze this chart", "run the 4 agents", "give me a signal", "is this a buy or sell", "R:R too low", "higher reward", "draw the zones", "backtest", "optimize", "connect to MT5", "connect to TradingView", "auto trade", "run the bot", "تحلیل کن", "چارت را اسکن کن", "سیگنال بده", "ناحیه‌ها را رسم کن", "با همه استراتژی‌ها تحلیل کن", "مدیریت سرمایه", "به متاتریدر وصل شو", "اتوماتیک معامله کن", "تمرین کن", "چرا استاپ خورد", "post-mortem", "train the agents", or sends a chart screenshot, a CSV/JSON of candles, or a symbol + timeframe. Works for crypto, forex and stocks.
+description: Scans a trading chart (screenshot image or OHLCV data) with any analysis style — technical, price action, SMC/ICT, Wyckoff, Elliott, harmonic, volume profile, sentiment, fundamental — runs 30 well-known strategies plus the user's own JSON strategies, holds a 4-agent debate (trend & momentum, SMC structure, mean-reversion, volume & risk) that cross-examines wrong claims and scores the best verdict, applies a market-regime filter (ADX: trend strategies only in trends, mean-reversion only in ranges) and an "edge" preset (1d focus, EMA200 direction filter, ADX>=20, whitelisted strategies, excluded debate winners), draws support/resistance, supply/demand, FVG and order blocks on the chart, gives entry, stop, targets, R:R, position size and full capital management, backtests with costs + walk-forward + Monte Carlo, optimises parameters, checks portfolio risk (correlation, VaR, stress), enforces risk guardrails, connects to MetaTrader 5 (data + live orders) and TradingView (webhook alerts + candles), runs risk-guarded auto-trader bots, and learns from stop-losses: a post-mortem asks the user why the stop hit, writes user mistakes into the journal, records analysis mistakes as lessons and (with permission) practises the 4 agents on historical data to recalibrate their weights. Use when the user says "scan this chart", "analyze this chart", "run the 4 agents", "give me a signal", "is this a buy or sell", "R:R too low", "higher reward", "draw the zones", "backtest", "optimize", "connect to MT5", "connect to TradingView", "auto trade", "run the bot", "تحلیل کن", "چارت را اسکن کن", "سیگنال بده", "ناحیه‌ها را رسم کن", "با همه استراتژی‌ها تحلیل کن", "مدیریت سرمایه", "به متاتریدر وصل شو", "اتوماتیک معامله کن", "تمرین کن", "چرا استاپ خورد", "post-mortem", "train the agents", or sends a chart screenshot, a CSV/JSON of candles, or a symbol + timeframe. Works for crypto, forex and stocks.
 metadata:
   author: mikaeil297
   github: https://github.com/mikaeil297
-  version: 4.3.0
+  version: 4.4.0
 ---
 
 # Trading Chart Scanner — v4.1
@@ -286,6 +286,32 @@ python3 scripts/feedback.py add-sl --decision 1 --symbol BTCUSDT --side LONG --e
 3. Never rewrite a past decision or claim the loop guarantees profit. Commands: `feedback.py lessons`,
    `user-profile`, `status`.
 
+## Step 9c — the `edge` preset (filtered configuration, v4.4)
+
+Read `references/edge-preset.md`. A 109k-trade pooled study showed the raw pool loses money on 1h (fees) and
+against the trend; the filtered configuration is shipped as `--preset edge` (defined in `scripts/preset.py`):
+
+- **direction filter**: LONG only above EMA200, SHORT only below EMA200
+- **ADX ≥ 20** gate
+- **whitelist per timeframe**: `1d` → `rsi_mean_reversion`, `trend_pullback_ema20`, `donchian_breakout`,
+  `ma_ribbon_pullback`, `smc_order_block`; `4h` → `rsi_mean_reversion`; `1h` → disabled
+- **4-agent verdict required**, winner `mean_reversion` excluded (no trade)
+- min scan score 6.5 · stop 1.5 ATR · target 2R or trail after 1R (1×ATR) · risk 0.5 % · max 3 positions
+- caveat from the study: the edge comes mostly from the SHORT side — LONGs need extra confirmation until
+  re-tested on a bull-market sample.
+
+```bash
+python3 scripts/strategies.py data.csv --timeframe 1d --preset edge
+python3 scripts/agents.py run data.csv --symbol X --timeframe 1d --preset edge
+python3 scripts/backtest_pro.py data.csv --strategy smc_order_block --preset edge --timeframe 1d --trail-after-r 1.0 --trail-atr 1.0 --cost-report --folds 4 --mc 1000
+python3 scripts/backtest_pro.py data.csv --strategy smc_order_block --preset edge --timeframe 1d --json > bt.json
+python3 scripts/mc_accounts.py --trades-json bt.json --accounts 5000 --start 1000 --risk 0.5 --trades 50,200,500
+# bot_config.json: "preset": "edge", "timeframe": "1d", "risk_pct": 0.5
+```
+
+`mc_accounts.py` simulates N accounts sampling trades with replacement (default 5,000 accounts) and writes
+CSV + PNG charts + HTML report (median/mean final equity, P(profit), 5–95 % range, P(drawdown ≥ 20 %/50 %)).
+
 ## Step 10 — professional toolkit (backtest, portfolio, guardrails, reports, data)
 
 All scripts are standard-library Python (Pillow only for drawing); docs in `references/`.
@@ -346,5 +372,8 @@ Suggested order for a full professional analysis:
 - `tests/test_core.py`, `Dockerfile`, `requirements.txt`, `README.md`.
 - `references/agents.md` · `references/backtest.md` · `references/portfolio-risk.md` · `references/patterns.md` · `references/operations.md`.
 - `scripts/feedback.py` — learning loop: frozen decision log, stop-loss post-mortem (user vs analysis), user profile, lessons, practice/train on old data → `agent_weights.json`.
+- `scripts/preset.py` — `edge` preset (1d focus, EMA200 direction, ADX gate, whitelist, excluded debate winners).
+- `scripts/mc_accounts.py` — Monte-Carlo account simulator (5,000 accounts) → CSV + PNG + HTML report.
+- `references/edge-preset.md` — the 109k-trade study, the preset rules and the validation checklist.
 - `references/learning-loop.md` — the loop, reason codes, permission rule, what training changes.
 - Author: mikaeil297 — https://github.com/mikaeil297
