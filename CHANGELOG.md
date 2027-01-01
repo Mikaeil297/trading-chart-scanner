@@ -3,6 +3,22 @@
 All notable changes to **trading-chart-scanner** are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · [Semantic Versioning](https://semver.org/).
 
+## [4.6.0] — 2027-01-01
+
+### Added — loop evaluation toolkit + v4.6 loop results (conditions A/B not met)
+- `loop_eval.py`: multi-layer evaluator — overall metrics (win %, mean/median R, PF, MaxDD, losing streak,
+  Sharpe/Sortino), 5 chronological walk-forward folds (valid only if n ≥ 200), locked OOS symbols, 1×/2×/3×
+  cost sensitivity (cost recomputed per trade from entry/stop distance), leave-top-2-out, concentration report
+  (warns when > 50 % of trades sit in ≤ 2 symbols) and automatic stop-condition checker (A: win ≥ 70 %;
+  B: RR ≥ 2 with mean R ≥ 1.0).
+- `configs/loop_oos_lock.json`: OOS locked before testing — AVAXUSDT, LINKUSDT, DOGEUSDT.
+- `pool_scan.py --trail-after-r / --trail-atr`: trailing-stop simulation in the pooled backtester.
+- Bug fix: trailing-stop exits were booked as −1R; now `(stop − entry)/distance − cost` (also in `backtest_pro.py`).
+- v4.6 loop (3 iterations): baseline edge_pro 47.04 % win / +0.3516R; consensus hypothesis rejected (dilutes
+  edge); trailing hypothesis: win 60.08 % but mean R +0.2303 (falling) and min-fold 35.9 % → rejected.
+  **Neither condition A nor B met** — quantitative ceiling proof in `LOOP_REPORT.md`.
+- Tests: 21 passing.
+
 ## [4.5.0] — 2026-12-31
 
 ### Added — pooled backtest tool + loop findings

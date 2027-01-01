@@ -1,0 +1,7 @@
+{
+ "created": "2027-01-02",
+ "rule": "Entire symbols held out from ALL filter / parameter / strategy selection for the v4.6 loop. Selection uses the other 14 symbols and 5 chronological in-sample folds only.",
+ "oos_symbols": ["AVAXUSDT", "LINKUSDT", "DOGEUSDT"],
+ "prior_exposure": "Aggregate (all-symbol) statistics were viewed in the earlier v4.5 loop; the per-symbol OOS split below was locked before any v4.6 hypothesis was tested and is never used for selection. Treated as a fresh holdout with this caveat disclosed.",
+ "fold_rule": "5 chronological folds of the in-sample trades, sorted by time; a fold with fewer than 200 trades is INVALID."
+}

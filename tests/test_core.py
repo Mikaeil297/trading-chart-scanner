@@ -26,6 +26,7 @@ import feedback  # noqa: E402
 import preset as pst  # noqa: E402
 import mc_accounts  # noqa: E402
 import pool_scan  # noqa: E402
+import loop_eval  # noqa: E402
 
 
 def synth(n=300, seed=11, drift=0.0008, vol=0.012, start=100.0):
@@ -184,6 +185,30 @@ class TestPoolScan(unittest.TestCase):
         sm = pool_scan.summarize(sel)
         self.assertEqual(sm["win_rate"], 100.0)
         self.assertEqual(sm["avg_r"], 2.0)
+
+
+class TestLoopEval(unittest.TestCase):
+    def _mk(self, r=2.0, n=1200, syms=None, cost_bps=0.0):
+        syms = syms or ["AAAUSDT", "BBBUSDT", "AVAXUSDT"]
+        out = []
+        for k in range(n):
+            out.append({"symbol": syms[k % len(syms)], "tf": "1d", "strategy": "x", "side": "LONG",
+                        "time": "2024-%02d-%02d" % (1 + (k % 12), 1 + (k % 28)), "year": 2024,
+                        "entry": 100.0, "stop": 98.0, "target": 104.0, "exit": 104.0, "r": r, "why": "target",
+                        "adx": 30, "rsi": 55, "ema200_up": True, "atr_pct": 2.0, "vol_ratio": 1.0, "dist_ema20": 0.5})
+        return loop_eval.attach_costs(out, 4.0, 2.0) if cost_bps else loop_eval.attach_costs(out, 0.0, 0.0)
+
+    def test_conditions_pass_with_perfect_trades(self):
+        sel = self._mk(r=2.0, n=2400)
+        res = loop_eval.checks(sel, {"oos_symbols": ["AVAXUSDT"]}, 2.0, None, 200)
+        self.assertTrue(res["condition_A"])
+        self.assertTrue(res["condition_B"])
+
+    def test_conditions_fail_with_mixed_trades(self):
+        sel = self._mk(r=2.0, n=600) + self._mk(r=-1.0, n=600)
+        res = loop_eval.checks(sel, {"oos_symbols": ["AVAXUSDT"]}, 2.0, None, 200)
+        self.assertFalse(res["condition_A"])
+        self.assertFalse(res["condition_B"])
 
 
 class TestBacktest(unittest.TestCase):

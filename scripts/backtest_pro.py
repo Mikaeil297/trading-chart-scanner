@@ -127,7 +127,7 @@ def simulate(S, sig_fn, spec, rr=1.5, max_bars=60, fee_bps=4.0, slip_bps=2.0, sp
                 mfe = max(mfe, (h[j] - entry) / dist)
                 best = max(best, h[j])
                 if l[j] <= stop:
-                    exit_i, exit_p, result, why = j, stop, -1.0 - cost_r, "stop"
+                    exit_i, exit_p, result, why = j, stop, (stop - entry) / dist - cost_r, "stop"
                     break
                 if h[j] >= target:
                     exit_i, exit_p, result, why = j, target, tg - cost_r, "target"
@@ -137,7 +137,7 @@ def simulate(S, sig_fn, spec, rr=1.5, max_bars=60, fee_bps=4.0, slip_bps=2.0, sp
                 mfe = max(mfe, (entry - l[j]) / dist)
                 best = min(best, l[j])
                 if h[j] >= stop:
-                    exit_i, exit_p, result, why = j, stop, -1.0 - cost_r, "stop"
+                    exit_i, exit_p, result, why = j, stop, (entry - stop) / dist - cost_r, "stop"
                     break
                 if l[j] <= target:
                     exit_i, exit_p, result, why = j, target, tg - cost_r, "target"

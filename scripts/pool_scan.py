@@ -49,7 +49,7 @@ def parse_time(x):
 
 
 def _build_file(args):
-    path, fn, stop_atr, rr, max_bars, fee_bps, slip_bps, warmup = args
+    path, fn, stop_atr, rr, max_bars, fee_bps, slip_bps, warmup, trail_after_r, trail_atr = args
     trades = []
     base = os.path.splitext(fn)[0]
     tf = base.rsplit("_", 1)[-1] if "_" in base else "1h"
@@ -83,15 +83,24 @@ def _build_file(args):
             target = entry + d * dist * rr
             cost_r = (2 * cost_bps / 10000.0) * entry / dist
             exit_i = exit_p = res = why = None
+            best = h[j0] if d == 1 else l[j0]
+            entry_i = j0
             for j in range(j0 + 1, min(n, j0 + 1 + max_bars)):
+                if trail_after_r and trail_atr:
+                    if d == 1 and (best - entry) / dist >= trail_after_r:
+                        stop = max(stop, entry, best - trail_atr * A)
+                    elif d == -1 and (entry - best) / dist >= trail_after_r:
+                        stop = min(stop, entry, best + trail_atr * A)
                 if d == 1:
+                    best = max(best, h[j])
                     if l[j] <= stop:
-                        exit_i, exit_p, res, why = j, stop, -1.0 - cost_r, "stop"; break
+                        exit_i, exit_p, res, why = j, stop, (stop - entry) / dist - cost_r, "stop"; break
                     if h[j] >= target:
                         exit_i, exit_p, res, why = j, target, rr - cost_r, "target"; break
                 else:
+                    best = min(best, l[j])
                     if h[j] >= stop:
-                        exit_i, exit_p, res, why = j, stop, -1.0 - cost_r, "stop"; break
+                        exit_i, exit_p, res, why = j, stop, (entry - stop) / dist - cost_r, "stop"; break
                     if l[j] <= target:
                         exit_i, exit_p, res, why = j, target, rr - cost_r, "target"; break
             if exit_i is None:
@@ -115,9 +124,10 @@ def _build_file(args):
 
 
 def build_pool(data_dir, stop_atr=1.5, rr=2.0, max_bars=60, fee_bps=4.0, slip_bps=2.0, warmup=70, verbose=True,
-               workers=1):
+               workers=1, trail_after_r=0.0, trail_atr=0.0):
     files = sorted(f for f in os.listdir(data_dir) if f.lower().endswith(".csv"))
-    jobs = [(os.path.join(data_dir, f), f, stop_atr, rr, max_bars, fee_bps, slip_bps, warmup) for f in files]
+    jobs = [(os.path.join(data_dir, f), f, stop_atr, rr, max_bars, fee_bps, slip_bps, warmup,
+             trail_after_r, trail_atr) for f in files]
     trades = []
     if workers and workers > 1 and len(jobs) > 1:
         import multiprocessing as mp
@@ -228,14 +238,17 @@ def main():
     ap.add_argument("--folds", type=int, default=0, help="chronological k-fold confirmation: print win rate of each fold")
     ap.add_argument("--stats", action="store_true")
     ap.add_argument("--workers", type=int, default=1, help="parallel worker processes when building the pool")
+    ap.add_argument("--trail-after-r", type=float, default=0.0, help="move stop to break-even + trail after this R (0=off)")
+    ap.add_argument("--trail-atr", type=float, default=0.0, help="trailing distance in ATR (with --trail-after-r)")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
 
     if a.dir:
-        trades = build_pool(a.dir, a.stop_atr, a.rr, a.max_bars, a.fee_bps, a.slip_bps, workers=a.workers)
+        trades = build_pool(a.dir, a.stop_atr, a.rr, a.max_bars, a.fee_bps, a.slip_bps, workers=a.workers,
+                            trail_after_r=a.trail_after_r, trail_atr=a.trail_atr)
         with open(a.out, "w", encoding="utf-8") as fh:
             json.dump({"stop_atr": a.stop_atr, "rr": a.rr, "fee_bps": a.fee_bps, "slip_bps": a.slip_bps,
-                       "trades": trades}, fh)
+                       "trail_after_r": a.trail_after_r, "trail_atr": a.trail_atr, "trades": trades}, fh)
         print("saved %d trades -> %s" % (len(trades), a.out))
     if a.trades:
         with open(a.trades, encoding="utf-8") as fh:
