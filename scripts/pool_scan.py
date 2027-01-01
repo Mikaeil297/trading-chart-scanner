@@ -48,8 +48,44 @@ def parse_time(x):
     return None
 
 
+def _load_daily_ctx(path, fn):
+    """For a 4h file, load the matching 1d file (same folder) and return daily EMA200 direction by date."""
+    if not fn.endswith("_4h.csv"):
+        return None
+    dpath = os.path.join(os.path.dirname(path), fn[:-7] + "_1d.csv")
+    if not os.path.exists(dpath):
+        return None
+    try:
+        t, o, h, l, c, v = scan.load_any(dpath)
+    except Exception:  # noqa: BLE001
+        return None
+    S = st.build_series(o, h, l, c, v)
+    e200 = S["ema200"]
+    out = []
+    for k in range(len(c)):
+        dt = parse_time(t[k])
+        if dt is None or e200[k] is None:
+            continue
+        out.append((dt.strftime("%Y-%m-%d"), c[k] > e200[k]))
+    return out
+
+
+def _htf_up(daily_ctx, dt):
+    """Daily EMA200 direction for the last COMPLETED daily bar before dt."""
+    if not daily_ctx or dt is None:
+        return None
+    d = dt.strftime("%Y-%m-%d")
+    up = None
+    for day, flag in daily_ctx:
+        if day < d:
+            up = flag
+        else:
+            break
+    return up
+
+
 def _build_file(args):
-    path, fn, stop_atr, rr, max_bars, fee_bps, slip_bps, warmup, trail_after_r, trail_atr = args
+    path, fn, stop_atr, rr, max_bars, fee_bps, slip_bps, warmup, trail_after_r, trail_atr, entry_mode, limit_offset_atr, limit_wait, exit_mode = args
     trades = []
     base = os.path.splitext(fn)[0]
     tf = base.rsplit("_", 1)[-1] if "_" in base else "1h"
@@ -63,6 +99,7 @@ def _build_file(args):
     S = st.build_series(o, h, l, c, v)
     n = len(c)
     cost_bps = fee_bps + slip_bps
+    daily_ctx = _load_daily_ctx(path, fn)
     for i in range(warmup, n - 2):
         sigs = st.evaluate_all(S, i)
         firing = [x for x in sigs if x["dir"]]
@@ -73,49 +110,83 @@ def _build_file(args):
             continue
         adx = S["adx"][i]; rsi = S["rsi"][i]; vr = S["vol_ratio"][i]; e200 = S["ema200"][i]
         dist20 = S["dist_ema20_atr"][i]
+        e200_slope = None
+        if e200 is not None and i >= 20 and S["ema200"][i - 20]:
+            e200_slope = round((e200 - S["ema200"][i - 20]) / S["ema200"][i - 20] * 100.0, 3)
         dt = parse_time(t[i]) if t else None
         for sg in firing:
             d = sg["dir"]
             j0 = i + 1
-            entry = o[j0]
+            if entry_mode == "limit":
+                lim = c[i] - d * limit_offset_atr * A      # passive limit pulled back in the trade direction
+                fill = None
+                for jj in range(j0, min(n - 1, j0 + int(limit_wait))):
+                    if (d == 1 and l[jj] <= lim) or (d == -1 and h[jj] >= lim):
+                        fill = jj
+                        break
+                if fill is None:
+                    continue                                # limit not filled -> no trade
+                j0 = fill
+                entry = lim
+            else:
+                entry = o[j0]
             dist = A * stop_atr
-            stop = entry - d * dist
+            stop0 = entry - d * dist
+            stop = stop0
             target = entry + d * dist * rr
             cost_r = (2 * cost_bps / 10000.0) * entry / dist
             exit_i = exit_p = res = why = None
             best = h[j0] if d == 1 else l[j0]
-            entry_i = j0
+            partial_done = False
             for j in range(j0 + 1, min(n, j0 + 1 + max_bars)):
                 if trail_after_r and trail_atr:
                     if d == 1 and (best - entry) / dist >= trail_after_r:
                         stop = max(stop, entry, best - trail_atr * A)
                     elif d == -1 and (entry - best) / dist >= trail_after_r:
                         stop = min(stop, entry, best + trail_atr * A)
+                hit_1r = (d == 1 and h[j] >= entry + dist) or (d == -1 and l[j] <= entry - dist)
                 if d == 1:
                     best = max(best, h[j])
                     if l[j] <= stop:
-                        exit_i, exit_p, res, why = j, stop, (stop - entry) / dist - cost_r, "stop"; break
+                        if exit_mode == "partial" and partial_done:
+                            res = 0.5 * 1.0 + 0.5 * ((stop - entry) / dist) - cost_r
+                        else:
+                            res = (stop - entry) / dist - cost_r
+                        exit_i, exit_p, why = j, stop, "stop"; break
                     if h[j] >= target:
-                        exit_i, exit_p, res, why = j, target, rr - cost_r, "target"; break
+                        res = (0.5 * 1.0 + 0.5 * rr if (exit_mode == "partial" and partial_done) else rr) - cost_r
+                        exit_i, exit_p, why = j, target, "target"; break
                 else:
                     best = min(best, l[j])
                     if h[j] >= stop:
-                        exit_i, exit_p, res, why = j, stop, (entry - stop) / dist - cost_r, "stop"; break
+                        if exit_mode == "partial" and partial_done:
+                            res = 0.5 * 1.0 + 0.5 * ((entry - stop) / dist) - cost_r
+                        else:
+                            res = (entry - stop) / dist - cost_r
+                        exit_i, exit_p, why = j, stop, "stop"; break
                     if l[j] <= target:
-                        exit_i, exit_p, res, why = j, target, rr - cost_r, "target"; break
+                        res = (0.5 * 1.0 + 0.5 * rr if (exit_mode == "partial" and partial_done) else rr) - cost_r
+                        exit_i, exit_p, why = j, target, "target"; break
+                if exit_mode == "partial" and (not partial_done) and hit_1r:
+                    partial_done = True
+                    stop = entry                              # remainder runs with stop at break-even
             if exit_i is None:
                 j = min(n - 1, j0 + max_bars)
                 exit_i, exit_p = j, c[j]
-                res = (exit_p - entry) * d / dist - cost_r
+                move = (exit_p - entry) * d / dist
+                res = ((0.5 * 1.0 + 0.5 * move) if (exit_mode == "partial" and partial_done) else move) - cost_r
                 why = "time"
             trades.append({
                 "symbol": sym, "tf": tf, "strategy": sg["name"], "side": "LONG" if d == 1 else "SHORT",
                 "time": dt.strftime("%Y-%m-%d") if dt else "", "year": dt.year if dt else 0,
-                "entry": round(entry, 6), "stop": round(stop, 6), "target": round(target, 6),
+                "entry": round(entry, 6), "stop": round(stop0, 6), "target": round(target, 6),
                 "exit": round(exit_p, 6), "r": round(res, 3), "why": why, "bars": exit_i - j0,
                 "adx": round(adx, 1) if adx is not None else None,
                 "rsi": round(rsi, 1) if rsi is not None else None,
                 "ema200_up": (c[i] > e200) if e200 is not None else None,
+                "ema200_slope": e200_slope,
+                "htf_up": _htf_up(daily_ctx, dt) if tf == "4h" else None,
+                "weekday": dt.weekday() if dt else None,
                 "atr_pct": round(A / c[i] * 100.0, 2),
                 "vol_ratio": round(vr, 2) if vr is not None else None,
                 "dist_ema20": round(dist20, 2) if dist20 is not None else None,
@@ -124,10 +195,11 @@ def _build_file(args):
 
 
 def build_pool(data_dir, stop_atr=1.5, rr=2.0, max_bars=60, fee_bps=4.0, slip_bps=2.0, warmup=70, verbose=True,
-               workers=1, trail_after_r=0.0, trail_atr=0.0):
+               workers=1, trail_after_r=0.0, trail_atr=0.0, entry_mode="open", limit_offset_atr=0.2,
+               limit_wait=3, exit_mode="rr"):
     files = sorted(f for f in os.listdir(data_dir) if f.lower().endswith(".csv"))
     jobs = [(os.path.join(data_dir, f), f, stop_atr, rr, max_bars, fee_bps, slip_bps, warmup,
-             trail_after_r, trail_atr) for f in files]
+             trail_after_r, trail_atr, entry_mode, limit_offset_atr, limit_wait, exit_mode) for f in files]
     trades = []
     if workers and workers > 1 and len(jobs) > 1:
         import multiprocessing as mp
@@ -167,6 +239,25 @@ def apply_filter(trades, flt):
             if t["side"] == "LONG" and not t["ema200_up"]:
                 continue
             if t["side"] == "SHORT" and t["ema200_up"]:
+                continue
+        if flt.get("ema200_slope"):
+            # slope must agree with the trade direction (long: rising EMA200, short: falling EMA200)
+            sl = t.get("ema200_slope")
+            if sl is None:
+                continue
+            if t["side"] == "LONG" and sl <= 0:
+                continue
+            if t["side"] == "SHORT" and sl >= 0:
+                continue
+        if flt.get("htf_align"):
+            # 4h trades: the daily (1d) EMA200 direction must agree; 1d trades unaffected (htf_up is None)
+            if t.get("htf_up") is not None:
+                if t["side"] == "LONG" and not t["htf_up"]:
+                    continue
+                if t["side"] == "SHORT" and t["htf_up"]:
+                    continue
+        if flt.get("weekdays") is not None:
+            if t.get("weekday") is None or t["weekday"] not in flt["weekdays"]:
                 continue
         adx = t.get("adx")
         if flt.get("adx_min") is not None and (adx is None or adx < flt["adx_min"]):
@@ -240,15 +331,24 @@ def main():
     ap.add_argument("--workers", type=int, default=1, help="parallel worker processes when building the pool")
     ap.add_argument("--trail-after-r", type=float, default=0.0, help="move stop to break-even + trail after this R (0=off)")
     ap.add_argument("--trail-atr", type=float, default=0.0, help="trailing distance in ATR (with --trail-after-r)")
+    ap.add_argument("--entry-mode", choices=["open", "limit"], default="open",
+                    help="open = next bar open; limit = passive limit pulled back by --limit-offset-atr")
+    ap.add_argument("--limit-offset-atr", type=float, default=0.2, help="limit pull-back in ATR (entry-mode=limit)")
+    ap.add_argument("--limit-wait", type=int, default=3, help="bars the limit order waits for a fill")
+    ap.add_argument("--exit-mode", choices=["rr", "partial"], default="rr",
+                    help="rr = fixed R target; partial = half at +1R, rest to break-even/target")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
 
     if a.dir:
         trades = build_pool(a.dir, a.stop_atr, a.rr, a.max_bars, a.fee_bps, a.slip_bps, workers=a.workers,
-                            trail_after_r=a.trail_after_r, trail_atr=a.trail_atr)
+                            trail_after_r=a.trail_after_r, trail_atr=a.trail_atr, entry_mode=a.entry_mode,
+                            limit_offset_atr=a.limit_offset_atr, limit_wait=a.limit_wait, exit_mode=a.exit_mode)
         with open(a.out, "w", encoding="utf-8") as fh:
             json.dump({"stop_atr": a.stop_atr, "rr": a.rr, "fee_bps": a.fee_bps, "slip_bps": a.slip_bps,
-                       "trail_after_r": a.trail_after_r, "trail_atr": a.trail_atr, "trades": trades}, fh)
+                       "trail_after_r": a.trail_after_r, "trail_atr": a.trail_atr,
+                       "entry_mode": a.entry_mode, "limit_offset_atr": a.limit_offset_atr,
+                       "limit_wait": a.limit_wait, "exit_mode": a.exit_mode, "trades": trades}, fh)
         print("saved %d trades -> %s" % (len(trades), a.out))
     if a.trades:
         with open(a.trades, encoding="utf-8") as fh:

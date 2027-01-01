@@ -187,6 +187,50 @@ class TestPoolScan(unittest.TestCase):
         self.assertEqual(sm["avg_r"], 2.0)
 
 
+class TestLevers(unittest.TestCase):
+    def test_new_filter_keys(self):
+        trades = [
+            {"symbol": "A", "tf": "4h", "strategy": "x", "side": "LONG", "time": "2024-01-01", "year": 2024,
+             "entry": 100, "stop": 98, "target": 104, "exit": 104, "r": 2.0, "ema200_up": True, "ema200_slope": 0.5,
+             "htf_up": True, "weekday": 2, "adx": 35, "rsi": 55, "atr_pct": 2.0, "vol_ratio": 1.0, "dist_ema20": 0.2},
+            {"symbol": "B", "tf": "4h", "strategy": "x", "side": "LONG", "time": "2024-01-02", "year": 2024,
+             "entry": 100, "stop": 98, "target": 104, "exit": 104, "r": 2.0, "ema200_up": True, "ema200_slope": -0.4,
+             "htf_up": False, "weekday": 5, "adx": 35, "rsi": 55, "atr_pct": 2.0, "vol_ratio": 1.0, "dist_ema20": 0.2},
+        ]
+        self.assertEqual(len(pool_scan.apply_filter(trades, {"ema200_slope": True})), 1)
+        self.assertEqual(len(pool_scan.apply_filter(trades, {"htf_align": True})), 1)
+        self.assertEqual(len(pool_scan.apply_filter(trades, {"weekdays": [2, 3, 4]})), 1)
+        self.assertEqual(len(pool_scan.apply_filter(trades, {"weekdays": [5]})), 1)
+
+    def test_three_way_win_loss_scratch(self):
+        m = loop_eval.metrics([{"r": 2.0}, {"r": -1.0}, {"r": -0.02}, {"r": 0.05}, {"r": 1.5}])
+        self.assertEqual(m["wins"], 2)
+        self.assertEqual(m["losses"], 1)
+        self.assertEqual(m["scratch"], 2)
+        self.assertAlmostEqual(m["win_rate"], 40.0)
+        self.assertAlmostEqual(m["scratch_rate"], 40.0)
+
+    def test_limit_entry_and_partial_exit_build(self):
+        import tempfile
+        t, o, h, l, c, v = synth(220, seed=9, drift=0.0015)
+        with tempfile.TemporaryDirectory() as d:
+            pth = os.path.join(d, "TESTUSDT_1d.csv")
+            with open(pth, "w", newline="") as fh:
+                w = csv.writer(fh); w.writerow(["time", "open", "high", "low", "close", "volume"])
+                for i in range(len(c)):
+                    w.writerow([t[i], o[i], h[i], l[i], c[i], v[i]])
+            base = [pth, "TESTUSDT_1d.csv", 1.5, 2.0, 20, 4.0, 2.0, 70, 0.0, 0.0, "open", 0.2, 3, "rr"]
+            tr_open = pool_scan._build_file(tuple(base))
+            tr_lim = pool_scan._build_file(tuple(base[:10] + ["limit", 0.2, 3, "rr"]))
+            tr_part = pool_scan._build_file(tuple(base[:13] + ["partial"]))
+            self.assertIsInstance(tr_open, list)
+            self.assertIsInstance(tr_lim, list)
+            self.assertIsInstance(tr_part, list)
+            if tr_open:
+                for k in ("ema200_slope", "weekday", "htf_up"):
+                    self.assertIn(k, tr_open[0])
+
+
 class TestLoopEval(unittest.TestCase):
     def _mk(self, r=2.0, n=1200, syms=None, cost_bps=0.0):
         syms = syms or ["AAAUSDT", "BBBUSDT", "AVAXUSDT"]

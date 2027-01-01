@@ -133,3 +133,51 @@ still fail 70 % (min 35.9 %) and mean R ≥ 1. Trailing code path fixed (bug) is
 * Fix: trailing-stop exit result now `(stop − entry)/distance − cost` (was −1R) in `pool_scan.py` and
   `backtest_pro.py`.
 * Tests: 21 passing (`loop_eval` condition tests added).
+
+---
+
+# v4.7 — Lever ablation (allowed win-rate levers, tested one by one)
+
+**Measurement rules used in every row:** net of costs (4 bps fee + 2 bps slip/side); win = r > +0.10R,
+loss = r < −0.10R, scratch = |r| ≤ 0.10R (the three are listed separately); reference
+`E = p·RR − (1−p) − cost`; RR shown per pool; selection only on the 14 in-sample symbols (OOS locked symbols
+AVAXUSDT/LINKUSDT/DOGEUSDT); folds are 5 chronological in-sample folds and are INVALID when any fold has < 200 trades.
+
+**Baseline (iteration 0, `edge_pro`, RR 2.0, pool `pool_v47.json`):**
+n = 1,856 · win 46.82 % · loss 52.69 % · scratch 0.48 % · mean R **+0.352** · min-fold win 34.49 % /
+min-fold mean R −0.0234 · OOS 54.82 % / +0.6053 · 2× costs 46.77 % / +0.3321 · leave-top-2-out 2× 46.93 % / +0.3335.
+A = false, B = false.
+
+| Lever | Hypothesis | Variant tested | n | win % | loss % | scratch % | mean R | min-fold win % | min-fold mean R | OOS win % / mean R | 2× cost win % / mean R | LTO 2× win % / mean R | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | multi-condition regime filter (ADX ≥ 30 + EMA200 slope > 0 + ATR mid-band) removes regime noise | slope + ATR 1–6 % | 762 | 37.53 | 62.07 | 0.39 | +0.078 | invalid (<200/fold) | — | 50.35 / +0.4764 | 37.53 / +0.0480 | 38.60 / +0.0784 | rejected — edge collapses |
+| 1 |  | slope only | 1,620 | 44.94 | 54.51 | 0.56 | +0.299 | 28.46 | −0.1612 | 52.38 / +0.5389 | 44.88 / +0.2808 | 44.03 / +0.2553 | rejected — worse than baseline |
+| 2 | 4h signals aligned with the 1d EMA200 direction are higher quality | edge_pro + htf_align | 1,588 | 46.35 | 53.09 | 0.57 | +0.336 | 31.05 | −0.0968 | 53.76 / +0.5792 | 46.28 / +0.3197 | 46.17 / +0.3127 | rejected — slightly worse |
+| 2 |  | 4h only + htf vs 4h only | 14,135 vs 14,403 | 35.17 vs 35.44 | 63.99 vs 63.74 | 0.84 vs 0.83 | +0.015 vs +0.023 | 27.02 vs 28.16 | −0.2088 vs −0.1744 | 39.07 / +0.1054 vs 39.70 / +0.1244 | 35.12 / +0.0021 | 35.55 / +0.0160 | rejected — no gain |
+| 3 | passive limit entry (pullback 0.2 ATR, 3-bar wait; unfilled = no trade) gives better fills | edge_pro on limit pool (196,663 trades built vs 235,828; 16.6 % unfilled) | 1,510 | 45.63 | 53.84 | 0.53 | +0.329 | 30.34 | −0.0741 | 52.38 / +0.5416 | 45.63 / +0.3099 | 45.43 / +0.3010 | rejected — fewer trades, slightly lower edge |
+| 4 | ≥ 2 independent strategies agreeing reduces noise | (v4.6 iter 1) consensus ≥ 2 + EMA200 | 83,145 | 34.71 | — | — | −0.016 | 32.2 | −0.104 | — | — | — | rejected (v4.6) |
+| 5 | partial exit: half at +1R, rest to break-even/target lifts win rate | edge_pro + partial exit | 1,856 | **59.48** | 40.36 | 0.16 | +0.237 | 47.74 | −0.0299 | 65.18 / +0.4525 | 59.43 / +0.2176 | 59.48 / +0.2157 | win +12.7 pp, **mean R −0.115** → rejected (higher win ≠ higher expectancy) |
+| 5 |  | edge_pro + BE/trail 1 ATR after +1R | 1,856 | 59.97 | 39.87 | 0.16 | +0.230 | 48.08 | −0.0352 | 65.65 / +0.3804 | 59.91 / +0.2061 | 60.01 / +0.1928 | rejected — same trade-off |
+| 6 | weekday filter (avoid weekends / Mondays) | Mon–Fri | 1,347 | 45.88 | 53.75 | 0.37 | +0.336 | 30.92 | −0.1184 | 56.05 / +0.6495 | 45.81 / +0.3157 | 45.16 / +0.2971 | rejected — no gain |
+| 6 |  | Tue–Fri | 1,071 | 47.81 | 51.73 | 0.47 | +0.398 | invalid (<200/fold) | — | 58.09 / +0.7153 | 47.71 / +0.3780 | 48.34 / +0.4032 | local edge, sample too small → rejected |
+| 7 | correlation filter: one trade per tf/side/date (highest ADX) when several coins signal together | edge_pro + dedupe/day | 732 | 36.89 | 62.84 | 0.27 | +0.074 | invalid (<200/fold) | — | 40.12 / +0.2035 | 36.75 / +0.0576 | 33.08 / −0.0557 | rejected |
+| 7 |  | all strategies, ADX ≥ 20, dedupe/day | 6,085 | 33.80 | 65.83 | 0.36 | −0.021 | 29.75 | −0.1263 | 36.73 / +0.0546 | 33.74 / −0.0423 | 34.59 / −0.0102 | rejected |
+| 8 | lower RR only if net expectancy stays positive | RR 1.0 + edge_pro | 1,856 | 59.48 | 40.36 | 0.16 | +0.173 | 47.74 | −0.0788 | 65.18 / +0.2912 | 59.43 / +0.1533 | 59.48 / +0.1514 | rejected — mean R drops vs RR 2 |
+| 8 |  | RR 0.5 + edge_pro | 1,856 | **71.28** | 28.66 | 0.05 | +0.051 | **64.46** | −0.0666 | 76.24 / +0.1282 | 71.23 / +0.0313 | 70.63 / +0.0197 | **closest to A** — fails min-fold (64.46 < 70), 3/5 folds have mean R ≤ 0, edge only +4 pp above the 66.7 % breakeven → rejected |
+| C1 | combination: partial exit + Tue–Fri | | 1,071 | 60.50 | 39.50 | 0.00 | +0.267 | invalid (<200/fold) | — | 65.98 / +0.4994 | 60.41 / +0.2472 | 60.51 / +0.2764 | rejected (sample too small) |
+| C2 | combination: partial exit + EMA200 slope | | 1,620 | 58.15 | 41.67 | 0.19 | +0.206 | 46.25 | −0.1011 | 63.59 / +0.4104 | 58.09 / +0.1880 | 56.82 / +0.1633 | rejected |
+
+### Lever conclusions (v4.7)
+
+* **No lever or combination reached condition A or B.** Best worst-fold win rate: 48.08 % (BE/trail) vs the
+  70 % requirement; best worst-fold mean R: −0.0234 (baseline) vs the 1.0 requirement.
+* **Win-rate lift ≠ edge.** Partial exits / break-even trailing raise win rate by ~13 pp (46.8 → 59.5–60.0 %)
+  but cut mean R from +0.352 to +0.23; RR 0.5 lifts win rate to 71.3 % but the edge shrinks to +0.051
+  (only ~4 pp above the 66.7 % breakeven, and three of five folds are ≤ 0).
+* **Filters that raise expectancy slightly (Tue–Fri +0.398, slope +0.299) shrink the sample below the 200-trade
+  per-fold validity floor** — local edges, not usable as proven improvements.
+* **Limit entry (lever 3) does not improve expectancy on this data** (16.6 % unfilled, mean R 0.329 vs 0.352).
+* **Baseline `edge_pro` (RR 2.0, EMA200 + ADX ≥ 30) remains the best expectancy configuration**:
+  +0.352 R/trade overall, OOS +0.605 R, 2× costs +0.332 R, leave-top-2-out +0.334 R.
+* What would be needed for A/B: a different information source (order-flow, funding/OI, options skew) or
+  a much larger sample per fold; candle-only OHLCV 1d/4h does not contain a 70 %-win, RR-2 signal.

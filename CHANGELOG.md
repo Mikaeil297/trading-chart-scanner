@@ -3,6 +3,28 @@
 All notable changes to **trading-chart-scanner** are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · [Semantic Versioning](https://semver.org/).
 
+## [4.7.0] — 2027-01-01
+
+### Added — win-rate lever ablation (8 levers, one by one + combinations)
+- `pool_scan.py`: new per-trade features `ema200_slope` (20-bar % slope), `htf_up` (1d EMA200 direction for 4h
+  signals), `weekday`; new entry mode `--entry-mode limit --limit-offset-atr 0.2 --limit-wait 3`; new exit mode
+  `--exit-mode partial` (half at +1R, rest to break-even/target); new filter keys `ema200_slope`, `htf_align`,
+  `weekdays`.
+- `loop_eval.py`: three-way outcome breakdown (win r > +0.10R / loss r < −0.10R / scratch |r| ≤ 0.10R) in every
+  metrics row, fold line and report.
+- Lever ablation results (baseline edge_pro 46.82 % win / 52.69 % loss / 0.48 % scratch / mean R +0.352):
+  * L1 multi-condition regime (slope + ATR band): rejected (+0.078R, folds invalid)
+  * L2 HTF 1d alignment: rejected (+0.336R, min-fold 31.05 %)
+  * L3 limit entry: rejected (+0.329R, 1,510 trades)
+  * L4 consensus ≥ 2: rejected (v4.6)
+  * L5 partial exit: win 59.48 % but mean R +0.237 (win ↑, expectancy ↓) → rejected
+  * L6 weekday: Tue–Fri +0.398R but folds invalid (<200 trades) → local edge, rejected
+  * L7 correlation dedupe/day: rejected (+0.074R)
+  * L8 RR 0.5: win 71.28 %, mean R +0.051, min-fold win 64.46 % → closest to A, fails fold gate; rejected
+  * Combinations (partial + Tue–Fri, partial + slope): rejected
+- **Neither condition A nor B reached**; full ablation tables in `LOOP_REPORT.md` (v4.7 section).
+- Tests: 24 passing (new filter keys, three-way breakdown, limit/partial builders).
+
 ## [4.6.0] — 2027-01-01
 
 ### Added — loop evaluation toolkit + v4.6 loop results (conditions A/B not met)

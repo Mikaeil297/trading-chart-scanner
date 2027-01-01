@@ -64,14 +64,19 @@ def scaled(trades, mult):
     return [dict(t, r=t["_gross_r"] - mult * t["_cost_r"]) for t in trades]
 
 
-def metrics(trades):
+SCRATCH_EPS = 0.10   # |R| <= 0.10 counts as scratch (break-even / cost-only exits)
+
+
+def metrics(trades, scratch_eps=SCRATCH_EPS):
     n = len(trades)
     if n == 0:
-        return {"trades": 0, "win_rate": None, "mean_r": None, "median_r": None, "pf": None, "max_dd_r": None,
+        return {"trades": 0, "win_rate": None, "loss_rate": None, "scratch_rate": None, "wins": 0, "losses": 0,
+                "scratch": 0, "mean_r": None, "median_r": None, "pf": None, "max_dd_r": None,
                 "max_loss_streak": None, "sharpe": None, "sortino": None, "total_r": None}
     rs = [float(t["r"]) for t in trades]
-    wins = [x for x in rs if x > 0]
-    losses = [x for x in rs if x <= 0]
+    wins = [x for x in rs if x > scratch_eps]
+    losses = [x for x in rs if x < -scratch_eps]
+    scratch = [x for x in rs if -scratch_eps <= x <= scratch_eps]
     gp, gl = sum(wins), abs(sum(losses))
     eq = peak = mdd = 0.0
     for x in rs:
@@ -86,7 +91,10 @@ def metrics(trades):
     sd = statistics.stdev(rs) if n > 1 else 0.0
     dsd = statistics.stdev([x for x in rs if x < 0]) if len([x for x in rs if x < 0]) > 1 else 0.0
     return {
-        "trades": n, "win_rate": round(100.0 * len(wins) / n, 2), "mean_r": round(mean, 4),
+        "trades": n, "win_rate": round(100.0 * len(wins) / n, 2),
+        "loss_rate": round(100.0 * len(losses) / n, 2), "scratch_rate": round(100.0 * len(scratch) / n, 2),
+        "wins": len(wins), "losses": len(losses), "scratch": len(scratch),
+        "mean_r": round(mean, 4),
         "median_r": round(statistics.median(rs), 4), "pf": round(gp / gl, 3) if gl else None,
         "max_dd_r": round(mdd, 2), "max_loss_streak": worst,
         "sharpe": round(mean / sd, 3) if sd else None,
@@ -205,9 +213,9 @@ def main():
     def line(name, m):
         if not m or not m.get("trades"):
             print("  %-22s no trades" % name); return
-        print("  %-22s n=%5d win=%5.2f%% meanR=%+.4f medR=%+.4f PF=%s MaxDD=%.1fR streak=%d Sharpe=%s Sortino=%s totalR=%+.1f" % (
-            name, m["trades"], m["win_rate"], m["mean_r"], m["median_r"], m["pf"], m["max_dd_r"],
-            m["max_loss_streak"], m["sharpe"], m["sortino"], m["total_r"]))
+        print("  %-22s n=%5d win=%5.2f%% loss=%5.2f%% scratch=%5.2f%% | meanR=%+.4f medR=%+.4f PF=%s MaxDD=%.1fR streak=%d Sharpe=%s Sortino=%s totalR=%+.1f" % (
+            name, m["trades"], m["win_rate"], m["loss_rate"], m["scratch_rate"], m["mean_r"], m["median_r"],
+            m["pf"], m["max_dd_r"], m["max_loss_streak"], m["sharpe"], m["sortino"], m["total_r"]))
 
     print("=== %s  (pool=%s rr=%.1f costs=%.1f+%.1fbps) ===" % (a.label, os.path.basename(a.trades), rr_target, fee, slip))
     print("filter:", json.dumps(flt))
@@ -216,9 +224,9 @@ def main():
     print("COST 3x:"); line("3x", res["overall_3x"])
     print("FOLDS (in-sample, chronological):")
     for f in res["folds_is"]:
-        print("  fold %d %s n=%5d win=%s meanR=%s" % (
+        print("  fold %d %s n=%5d win=%s%% loss=%s%% scratch=%s%% meanR=%s" % (
             f["fold"], "" if f["valid"] else "[INVALID n<%d]" % a.min_fold_n, f["trades"],
-            f["win_rate"], f["mean_r"]))
+            f["win_rate"], f["loss_rate"], f["scratch_rate"], f["mean_r"]))
     print("  min fold win=%s  min fold meanR=%s  all_valid=%s" % (
         res["min_fold_win_rate"], res["min_fold_mean_r"], res["folds_all_valid"]))
     print("OOS (locked symbols %s):" % ",".join(lock.get("oos_symbols", []))); line("oos", res["oos"])

@@ -4,7 +4,7 @@ description: Scans a trading chart (screenshot image or OHLCV data) with any ana
 metadata:
   author: mikaeil297
   github: https://github.com/mikaeil297
-  version: 4.6.0
+  version: 4.7.0
 ---
 
 # Trading Chart Scanner — v4.1
