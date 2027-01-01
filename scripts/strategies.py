@@ -40,6 +40,7 @@ Operators: > < >= <= == != + - * / ( )
 """
 
 import argparse
+import bisect
 import json
 import math
 import os
@@ -96,22 +97,71 @@ def build_series(o, h, l, c, v):
         if a and S["ema20"][i]:
             S["dist_ema20_atr"][i] = (c[i] - S["ema20"][i]) / a
     S["swings_h"], S["swings_l"] = scan.swings(h, l, 2)
+    S["sw_h_idx"] = [p[0] for p in S["swings_h"]]
+    S["sw_l_idx"] = [p[0] for p in S["swings_l"]]
     return S
 
 
-def V_at(S, i, candles_cache={}):
-    """Scalar snapshot of bar i (names available inside user rules)."""
+def _candle_flags(o, h, l, c, i):
+    """Candlestick flags for bar i using only bars i-1 and i (O(1), no slicing)."""
+    pats = set()
+    if i < 1:
+        return pats
+    body = abs(c[i] - o[i])
+    rng = h[i] - l[i]
+    if rng > 0:
+        upper = h[i] - max(o[i], c[i])
+        lower = min(o[i], c[i]) - l[i]
+        if body <= 0.10 * rng:
+            pats.add("doji")
+        if lower >= 2 * body and upper <= body:
+            pats.add("hammer")
+        if upper >= 2 * body and lower <= body:
+            pats.add("shooting_star")
+        if lower >= 2 * body and upper >= 2 * body:
+            pats.add("pin_bar")
+        if c[i] > o[i] and c[i - 1] < o[i - 1] and c[i] >= o[i - 1] and o[i] <= c[i - 1]:
+            pats.add("bullish_engulfing")
+        if c[i] < o[i] and c[i - 1] > o[i - 1] and c[i] <= o[i - 1] and o[i] >= c[i - 1]:
+            pats.add("bearish_engulfing")
+        if h[i] <= h[i - 1] and l[i] >= l[i - 1]:
+            pats.add("inside_bar")
+        if body >= 0.85 * rng and c[i] > o[i]:
+            pats.add("bullish_marubozu")
+        if body >= 0.85 * rng and c[i] < o[i]:
+            pats.add("bearish_marubozu")
+    return pats
+
+
+def _divergence_flags(S, i):
+    """O(log n) RSI divergence flags from the cached swing list."""
+    bull = bear = 0.0
+    r = S["rsi"]
+    k = bisect.bisect_right(S.get("sw_h_idx", []), i)
+    if k >= 2:
+        i1, p1 = S["swings_h"][k - 2]
+        i2, p2 = S["swings_h"][k - 1]
+        if p2 > p1 and r[i1] is not None and r[i2] is not None and r[i2] < r[i1] - 2.0:
+            bear = 1.0
+    k = bisect.bisect_right(S.get("sw_l_idx", []), i)
+    if k >= 2:
+        i1, p1 = S["swings_l"][k - 2]
+        i2, p2 = S["swings_l"][k - 1]
+        if p2 < p1 and r[i1] is not None and r[i2] is not None and r[i2] > r[i1] + 2.0:
+            bull = 1.0
+    return bull, bear
+
+
+def V_at(S, i, candles_cache=None):
+    """Scalar snapshot of bar i (names available inside user rules). O(1) per call."""
     g = lambda k: (S[k][i] if i < len(S[k]) else None) if k in S else None  # noqa: E731
     c, o, h, l = S["c"], S["o"], S["h"], S["l"]
     body = abs(c[i] - o[i])
     rng = h[i] - l[i]
     upper = h[i] - max(o[i], c[i])
     lower = min(o[i], c[i]) - l[i]
-    # candlestick flags at bar i
-    def _cp():
-        pats = candle_patterns(o[:i + 1], h[:i + 1], l[:i + 1], c[:i + 1]) if i > 1 else []
-        return set(pats)
-    pats = _cp()
+    pats = _candle_flags(o, h, l, c, i)
+    bull_div, bear_div = _divergence_flags(S, i)
     V = {
         "open": o[i], "high": h[i], "low": l[i], "close": c[i], "volume": S["v"][i],
         "body": body, "range": rng, "upper_wick": upper, "lower_wick": lower,
@@ -123,15 +173,16 @@ def V_at(S, i, candles_cache={}):
         "shooting_star": 1.0 if "shooting_star" in pats else 0.0,
         "doji": 1.0 if "doji" in pats else 0.0,
         "inside_bar": 1.0 if "inside_bar" in pats else 0.0,
-        "bull_divergence": 1.0 if any(d["type"] == "bullish_divergence" for d in divergence(h[:i + 1], l[:i + 1], c[:i + 1])) else 0.0,
-        "bear_divergence": 1.0 if any(d["type"] == "bearish_divergence" for d in divergence(h[:i + 1], l[:i + 1], c[:i + 1])) else 0.0,
+        "bull_divergence": bull_div,
+        "bear_divergence": bear_div,
     }
     for k in ("ema9", "ema20", "ema50", "ema200", "rsi", "macd", "macd_signal", "macd_hist", "atr",
               "adx", "plus_di", "minus_di", "bb_upper", "bb_mid", "bb_lower", "stoch_k", "stoch_d",
               "vol_ratio", "zscore", "dist_vwap_atr", "dist_ema20_atr", "donchian_high", "donchian_low"):
         val = g(k)
         V[k] = float("nan") if val is None else val
-    V["vwap"] = g("vwap") if g("vwap") is not None else float("nan")
+    vw = g("vwap")
+    V["vwap"] = float("nan") if vw is None else vw
     return V
 
 

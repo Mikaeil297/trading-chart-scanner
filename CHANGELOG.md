@@ -15,6 +15,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · [Semantic Ve
   (placeholders ready for `optimize.py`; 4h trend pullback with ADX/RSI filters, ATR stop, 2R target).
 - `bot.py` / config example: `min_score` default raised to 6.5 (only higher-quality signals).
 - Docs: regime filter + cost report + "how much data" guidance in `references/backtest.md` and `SKILL.md`.
+- Performance: `strategies.V_at` is now O(1) per bar (cached swing lists, no slicing) — `optimize.py` over 6 600 4h bars runs in ~3 s.
 
 ## [4.2.0] — 2026-12-31
 
