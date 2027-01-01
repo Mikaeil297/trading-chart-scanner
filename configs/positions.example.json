@@ -1,0 +1,5 @@
+[
+  {"symbol": "BTCUSDT", "side": "LONG", "risk_pct": 1.0, "bucket": "crypto"},
+  {"symbol": "ETHUSDT", "side": "LONG", "risk_pct": 1.0, "bucket": "crypto"},
+  {"symbol": "EURUSD", "side": "SHORT", "risk_pct": 0.5, "bucket": "fx"}
+]

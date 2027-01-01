@@ -1,0 +1,37 @@
+//@version=5
+// TradingView -> webhook bridge (example).
+// Add this to a chart, create an alert on the strategy, and put the JSON message below
+// as the alert "Message" (webhook URL = your tv_webhook.py through an HTTPS tunnel).
+// Replace CHANGE_ME with the --secret you gave tv_webhook.py.
+strategy("TV Webhook Bridge (example)", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=10)
+
+secret   = input.string("CHANGE_ME", "Webhook secret")
+volume   = input.float(0.01, "Volume (lots / units)", minval=0.0)
+useSlTp  = input.bool(true, "Send SL/TP (ATR based)")
+atrLen   = input.int(14, "ATR length")
+slMult   = input.float(1.5, "Stop = ATR x")
+tpMult   = input.float(3.0, "Target = ATR x")
+
+fast = ta.ema(close, 20)
+slow = ta.ema(close, 50)
+atr  = ta.atr(atrLen)
+
+longSig  = ta.crossover(fast, slow)
+shortSig = ta.crossunder(fast, slow)
+
+if longSig
+    sl = useSlTp ? close - atr * slMult : na
+    tp = useSlTp ? close + atr * tpMult : na
+    msg = '{"secret":"' + secret + '","action":"buy","symbol":"' + syminfo.ticker + '","volume":' + str.tostring(volume) + (na(sl) ? '' : ',"sl":' + str.tostring(sl, format.mintick) + ',"tp":' + str.tostring(tp, format.mintick)) + '}'
+    alert(msg, alert.freq_once_per_bar_close)
+    strategy.entry("Long", strategy.long)
+
+if shortSig
+    sl = useSlTp ? close + atr * slMult : na
+    tp = useSlTp ? close - atr * tpMult : na
+    msg = '{"secret":"' + secret + '","action":"sell","symbol":"' + syminfo.ticker + '","volume":' + str.tostring(volume) + (na(sl) ? '' : ',"sl":' + str.tostring(sl, format.mintick) + ',"tp":' + str.tostring(tp, format.mintick)) + '}'
+    alert(msg, alert.freq_once_per_bar_close)
+    strategy.entry("Short", strategy.short)
+
+plot(fast, color=color.new(color.blue, 0), title="EMA20")
+plot(slow, color=color.new(color.orange, 0), title="EMA50")

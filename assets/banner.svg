@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="0.55" stop-color="#111c33"/>
+      <stop offset="1" stop-color="#0f2a2a"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22c55e"/>
+      <stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="360" fill="url(#bg)"/>
+  <!-- faint candles -->
+  <g opacity="0.18" stroke-width="2">
+    <line x1="70" y1="250" x2="70" y2="330" stroke="#22c55e"/><rect x="62" y="262" width="16" height="40" fill="#22c55e"/>
+    <line x1="110" y1="230" x2="110" y2="320" stroke="#ef4444"/><rect x="102" y="245" width="16" height="40" fill="#ef4444"/>
+    <line x1="150" y1="210" x2="150" y2="300" stroke="#22c55e"/><rect x="142" y="222" width="16" height="45" fill="#22c55e"/>
+    <line x1="190" y1="190" x2="190" y2="280" stroke="#22c55e"/><rect x="182" y="200" width="16" height="50" fill="#22c55e"/>
+    <line x1="230" y1="200" x2="230" y2="290" stroke="#ef4444"/><rect x="222" y="215" width="16" height="38" fill="#ef4444"/>
+    <line x1="270" y1="170" x2="270" y2="260" stroke="#22c55e"/><rect x="262" y="182" width="16" height="46" fill="#22c55e"/>
+    <line x1="310" y1="150" x2="310" y2="240" stroke="#22c55e"/><rect x="302" y="160" width="16" height="48" fill="#22c55e"/>
+    <line x1="350" y1="130" x2="350" y2="220" stroke="#22c55e"/><rect x="342" y="140" width="16" height="45" fill="#22c55e"/>
+  </g>
+  <g opacity="0.9">
+    <rect x="60" y="56" width="52" height="52" rx="12" fill="url(#accent)"/>
+    <path d="M70 92 L84 76 L94 84 L108 64" fill="none" stroke="#0b1220" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="108" cy="64" r="5" fill="#0b1220"/>
+  </g>
+  <text x="132" y="94" font-size="46" font-weight="800" fill="#f8fafc">Trading Chart Scanner</text>
+  <text x="134" y="126" font-size="19" fill="#94a3b8">AI-agent trading analyst skill  ·  scan · 4-agent debate · draw zones · risk · backtest · auto-trade · learn</text>
+  <g font-size="15" fill="#e2e8f0">
+    <rect x="60" y="158" width="238" height="40" rx="20" fill="#16a34a" opacity="0.22"/><text x="84" y="184" fill="#86efac">4-Agent Debate · scored verdict</text>
+    <rect x="312" y="158" width="150" height="40" rx="20" fill="#0ea5e9" opacity="0.20"/><text x="332" y="184" fill="#7dd3fc">17 analysis styles</text>
+    <rect x="476" y="158" width="170" height="40" rx="20" fill="#a855f7" opacity="0.22"/><text x="494" y="184" fill="#d8b4fe">MetaTrader 5 + TradingView</text>
+    <rect x="660" y="158" width="208" height="40" rx="20" fill="#f59e0b" opacity="0.20"/><text x="680" y="184" fill="#fcd34d">Backtest · Monte Carlo · Optimizer</text>
+    <rect x="882" y="158" width="180" height="40" rx="20" fill="#ef4444" opacity="0.20"/><text x="902" y="184" fill="#fca5a5">Capital &amp; risk engine</text>
+    <rect x="1076" y="158" width="146" height="40" rx="20" fill="#14b8a6" opacity="0.22"/><text x="1094" y="184" fill="#5eead4">Learning loop</text>
+  </g>
+  <text x="60" y="300" font-size="16" fill="#64748b">v4.1.0  ·  MIT License  ·  Author: mikaeil297  ·  github.com/Mikaeil297/trading-chart-scanner</text>
+  <text x="60" y="326" font-size="13" fill="#475569">Educational tool — not financial advice. Always use a stop loss and risk at most 0.5-1% per trade.</text>
+</svg>

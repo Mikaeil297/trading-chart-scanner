@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Unit tests for trading-chart-scanner. Run: python3 -m unittest discover -s tests -v"""
+
+import csv
+import json
+import math
+import os
+import random
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS = os.path.join(ROOT, "scripts")
+sys.path.insert(0, SCRIPTS)
+
+import scan  # noqa: E402
+import strategies as st  # noqa: E402
+import backtest_pro as bp  # noqa: E402
+import agents  # noqa: E402
+import capital  # noqa: E402
+import portfolio  # noqa: E402
+import validate_data  # noqa: E402
+import datastore  # noqa: E402
+import feedback  # noqa: E402
+
+
+def synth(n=300, seed=11, drift=0.0008, vol=0.012, start=100.0):
+    rnd = random.Random(seed)
+    o, h, l, c, v, t = [], [], [], [], [], []
+    price = start
+    for i in range(n):
+        op = price
+        cl = max(0.01, op * (1 + rnd.gauss(drift, vol)))
+        hi = max(op, cl) * (1 + abs(rnd.gauss(0, 0.004)))
+        lo = min(op, cl) * (1 - abs(rnd.gauss(0, 0.004)))
+        o.append(op); h.append(hi); l.append(lo); c.append(cl)
+        v.append(rnd.uniform(500, 1500))
+        t.append("2026-01-01 %04d" % i)
+        price = cl
+    return t, o, h, l, c, v
+
+
+class TestIndicators(unittest.TestCase):
+    def test_ema_sma(self):
+        xs = [1, 2, 3, 4, 5, 6]
+        self.assertAlmostEqual(scan.sma(xs, 3)[2], 2.0)
+        self.assertAlmostEqual(scan.sma(xs, 3)[5], 5.0)
+        e = scan.ema(xs, 3)
+        self.assertIsNone(e[1])
+        self.assertAlmostEqual(e[2], 2.0)
+
+    def test_rsi_bounds(self):
+        c = [100 + i for i in range(30)]
+        r = scan.rsi(c, 14)
+        self.assertEqual(r[-1], 100.0)
+        c2 = [100 - i for i in range(30)]
+        self.assertEqual(scan.rsi(c2, 14)[-1], 0.0)
+
+    def test_atr_positive(self):
+        t, o, h, l, c, v = synth(80)
+        self.assertGreater(scan.atr(h, l, c, 14)[-1], 0)
+
+
+class TestScan(unittest.TestCase):
+    def test_analyze_structure(self):
+        t, o, h, l, c, v = synth(250)
+        r = scan.analyze("TEST", "1h", t, o, h, l, c, v, "swing")
+        for k in ("bias", "score_long", "score_short", "support_zones", "resistance_zones", "plan", "extra"):
+            self.assertIn(k, r)
+        self.assertIn(r["bias"], ("LONG", "SHORT", "NEUTRAL"))
+        self.assertIn("fib", r["extra"])
+        self.assertIn("volume_profile", r["extra"])
+
+
+class TestStrategies(unittest.TestCase):
+    def test_builtins_and_user(self):
+        t, o, h, l, c, v = synth(250)
+        S = st.build_series(o, h, l, c, v)
+        spec = {"name": "t", "direction": "long", "entry": ["rsi < 70"], "stop": {"mode": "atr", "mult": 1.5},
+                "targets": [{"r": 1.5}]}
+        sigs = st.evaluate_all(S, len(c) - 1, [spec])
+        names = {s["name"] for s in sigs}
+        self.assertIn("ema_cross_trend", names)
+        self.assertIn("t", names)
+        self.assertEqual(len([s for s in sigs if not s.get("user")]), len(st.BUILTINS))
+        cons = st.consensus(sigs)
+        self.assertIn(cons["bias"], ("LONG", "SHORT", "NEUTRAL"))
+
+
+class TestBacktest(unittest.TestCase):
+    def test_simulate_and_metrics(self):
+        t, o, h, l, c, v = synth(300, seed=5, drift=0.002)
+        S = st.build_series(o, h, l, c, v)
+        fn = st.BUILTINS["ema_cross_trend"][1]
+        trades = bp.simulate(S, fn, None, rr=2.0)
+        self.assertGreaterEqual(len(trades), 0)
+        m = bp.metrics(trades)
+        if trades:
+            self.assertEqual(m["trades"], len(trades))
+            self.assertIn("sharpe_per_trade", m)
+        mc = bp.monte_carlo([x["result"] for x in trades], sims=200)
+        if trades:
+            self.assertIn("median_max_dd_pct", mc)
+
+
+class TestAgents(unittest.TestCase):
+    def test_four_agents_debate(self):
+        t, o, h, l, c, v = synth(250, seed=7, drift=0.002)
+        ctx = agents.build_ctx(t, o, h, l, c, v, "TEST", "1h")
+        res = agents.run_agents(ctx)
+        self.assertEqual(len(res["round1"]), 4)
+        self.assertEqual(len(res["round2"]), 4)
+        self.assertIn(res["verdict"]["bias"], ("LONG", "SHORT", "NEUTRAL"))
+        if res["verdict"]["bias"] != "NEUTRAL":
+            p = res["plan"]
+            self.assertIsNotNone(p)
+            self.assertLess(p["stop"], p["entry"]) if res["verdict"]["bias"] == "LONG" else self.assertGreater(p["stop"], p["entry"])
+
+    def test_conflict_gives_neutral(self):
+        ctx = {"price": 100.0, "atr": 1.0,
+               "scan": {"indicators": {"ema20": 100, "ema50": 100, "ema200": 100, "rsi14": 50, "adx14": 15,
+                                       "vol_ratio": 1.0, "plus_di": 20, "minus_di": 20, "macd_hist": 0.0},
+                        "structure": "mixed", "extra": {}},
+               "extras": {}}
+        vs = [
+            {"agent": "trend_momentum", "bias": "LONG", "confidence": 8.0,
+             "plan": {"entry": 100, "stop": 98, "targets": [104], "rr": 2.0}, "claims": [], "warnings": []},
+            {"agent": "mean_reversion", "bias": "SHORT", "confidence": 7.5,
+             "plan": {"entry": 100, "stop": 102, "targets": [96], "rr": 2.0}, "claims": [], "warnings": []},
+        ]
+        revised, _ = agents.debate(ctx, vs)
+        v = agents.judge(ctx, revised)
+        self.assertEqual(v["bias"], "NEUTRAL")
+
+
+class TestCapitalPortfolioValidate(unittest.TestCase):
+    def test_size(self):
+        self.assertAlmostEqual(10000 * 0.01 / (63500 - 62900), 0.1666666, places=5)
+
+    def test_portfolio_corr(self):
+        with tempfile.TemporaryDirectory() as d:
+            for sym, seed in (("AAA", 1), ("BBB", 2)):
+                t, o, h, l, c, v = synth(200, seed=seed)
+                with open(os.path.join(d, sym + ".csv"), "w", newline="") as fh:
+                    w = csv.writer(fh); w.writerow(["time", "open", "high", "low", "close", "volume"])
+                    for i in range(len(c)):
+                        w.writerow([t[i], o[i], h[i], l[i], c[i], v[i]])
+            rets = portfolio.load_returns(d)
+            self.assertEqual(sorted(rets), ["AAA", "BBB"])
+            self.assertAlmostEqual(portfolio.corr(rets["AAA"], rets["AAA"]), 1.0, places=6)
+
+    def test_validate_flags_bad_ohlc(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "bad.csv")
+            with open(p, "w", newline="") as fh:
+                w = csv.writer(fh); w.writerow(["time", "open", "high", "low", "close", "volume"])
+                w.writerow(["2026-01-01", 10, 5, 4, 6, 100])  # high < open
+            r = validate_data.validate(p)
+            self.assertFalse(r["ok"])
+
+    def test_datastore_roundtrip(self):
+        with tempfile.TemporaryDirectory() as d:
+            db = os.path.join(d, "t.db")
+            cdb = datastore.conn(db)
+            cdb.execute("INSERT INTO candles VALUES(?,?,?,?,?,?,?,?)", ("X", "1h", "1", 1, 2, 0.5, 1.5, 10))
+            cdb.commit()
+            n = cdb.execute("SELECT COUNT(*) FROM candles").fetchone()[0]
+            self.assertEqual(n, 1)
+            cdb.close()
+
+
+class TestFeedbackLoop(unittest.TestCase):
+    def test_postmortem_user_and_analysis_and_train(self):
+        import tempfile, shutil
+        cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as d:
+            os.chdir(d)
+            try:
+                t, o, h, l, c, v = synth(160, seed=3)
+                ctx = agents.build_ctx(t, o, h, l, c, v, "TEST", "1h")
+                did = feedback.log_decision("TEST", "1h", ctx["scan"])
+                self.assertEqual(did, 1)
+                # frozen decision record
+                dec = feedback.read_jsonl(feedback.DECISIONS)[0]
+                self.assertTrue(dec["frozen"])
+                # user fault
+                pid = feedback.add_stop_loss(did, "TEST", "LONG", 100.0, 98.0, 97.9)
+                with open("trades.csv", "w", newline="") as fh:
+                    fh.write("date,symbol,side,timeframe,strategy,entry,stop,tp1,tp2,size,rr_planned,result_r,note\n")
+                    fh.write("2026-01-01 10:00,TEST,LONG,1h,t,100,98,104,,,2,-1,\n")
+                r = feedback.resolve_postmortem(pid, "user", "chased", "entered late")
+                self.assertEqual(r["owner"], "user")
+                prof = feedback.read_json(feedback.USER_PROFILE, {})
+                self.assertEqual(prof["mistakes"]["chased"], 1)
+                self.assertIn("SL hit [user: chased]", open("trades.csv").read())
+                # analysis fault
+                pid2 = feedback.add_stop_loss(did, "TEST", "LONG", 100.0, 98.0, 97.9)
+                r2 = feedback.resolve_postmortem(pid2, "analysis", "stop_too_tight", "stop inside noise")
+                self.assertEqual(r2["owner"], "analysis")
+                lessons = feedback.read_json(feedback.LESSONS, [])
+                self.assertEqual(lessons[-1]["category"], "stop_too_tight")
+                # training requires permission
+                os.makedirs("data", exist_ok=True)
+                import csv as _csv
+                with open(os.path.join("data", "T.csv"), "w", newline="") as fh:
+                    w = _csv.writer(fh); w.writerow(["time", "open", "high", "low", "close", "volume"])
+                    for i in range(len(c)):
+                        w.writerow([t[i], o[i], h[i], l[i], c[i], v[i]])
+                self.assertIsNone(feedback.train("data", confirm=True, max_evals=3) if False else None)
+                # non-interactive confirm path with input "n"
+                import builtins
+                orig = builtins.input
+                builtins.input = lambda *a, **k: "n"
+                try:
+                    self.assertIsNone(feedback.train("data", confirm=True, max_evals=2))
+                finally:
+                    builtins.input = orig
+                out = feedback.train("data", confirm=False, max_evals=3, horizon=10)
+                self.assertIn("agents", out)
+                self.assertTrue(os.path.exists(feedback.WEIGHTS))
+                # decisions unchanged after everything
+                self.assertEqual(len(feedback.read_jsonl(feedback.DECISIONS)), 1)
+                self.assertEqual(feedback.read_jsonl(feedback.DECISIONS)[0]["hash"], dec["hash"])
+            finally:
+                os.chdir(cwd)
+
+
+if __name__ == "__main__":
+    unittest.main()

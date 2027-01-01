@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="700" viewBox="0 0 1280 700" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="ar" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#64748b"/></marker>
+    <style>
+      .box{fill:#111c33;stroke:#1e3a5f;stroke-width:1.5;rx:12}
+      .t{fill:#e2e8f0;font-size:15px;font-weight:700}
+      .s{fill:#94a3b8;font-size:12px}
+      .h{fill:#38bdf8;font-size:13px;font-weight:700;letter-spacing:.08em}
+      .a{stroke:#64748b;stroke-width:2;fill:none;marker-end:url(#ar)}
+    </style>
+  </defs>
+  <rect width="1280" height="700" fill="#0b1220"/>
+  <text x="40" y="42" font-size="24" font-weight="800" fill="#f8fafc">How it works</text>
+  <text x="40" y="66" font-size="14" fill="#94a3b8">Data → analysis → 4-agent debate → plan → risk → execution → journal → report → learning loop</text>
+
+  <!-- inputs -->
+  <text x="40" y="110" class="h">1 · INPUTS</text>
+  <rect x="40" y="122" width="220" height="120" class="box"/>
+  <text x="56" y="148" class="t">Chart image</text><text x="56" y="170" class="s">screenshot analysis</text><text x="56" y="188" class="s">+ draw_zones.py</text>
+  <rect x="40" y="252" width="220" height="120" class="box"/>
+  <text x="56" y="278" class="t">OHLCV data</text><text x="56" y="300" class="s">CSV · JSON · SQLite</text><text x="56" y="318" class="s">validate_data · datastore</text>
+  <rect x="40" y="382" width="220" height="150" class="box"/>
+  <text x="56" y="408" class="t">Live feeds</text><text x="56" y="430" class="s">MT5 rates (mt5_bridge)</text><text x="56" y="448" class="s">TradingView candles</text><text x="56" y="466" class="s">marketdata: funding, OI,</text><text x="56" y="484" class="s">long/short, Fear&amp;Greed, IV</text>
+
+  <!-- analysis -->
+  <text x="320" y="110" class="h">2 · ANALYSIS</text>
+  <rect x="320" y="122" width="250" height="410" class="box"/>
+  <text x="338" y="150" class="t">scan.py</text><text x="338" y="170" class="s">17 styles · 10-point score</text><text x="338" y="188" class="s">S/R · supply-demand · FVG · OB</text>
+  <text x="338" y="226" class="t">strategies.py</text><text x="338" y="246" class="s">16 built-in + your JSON rules</text>
+  <text x="338" y="284" class="t">patterns.py</text><text x="338" y="304" class="s">zigzag · harmonics · chart patterns</text><text x="338" y="322" class="s">Elliott / Wyckoff read</text>
+  <text x="338" y="360" class="t">mtf.py</text><text x="338" y="380" class="s">multi-timeframe alignment</text>
+  <text x="338" y="418" class="t">orderflow.py</text><text x="338" y="438" class="s">delta · CVD · session VWAP</text>
+  <text x="338" y="476" class="t">marketdata.py</text><text x="338" y="496" class="s">sentiment · derivatives · options</text>
+
+  <!-- 4 agents -->
+  <text x="620" y="110" class="h">3 · 4-AGENT DEBATE</text>
+  <rect x="620" y="122" width="290" height="410" class="box" fill="#0f1f2e"/>
+  <rect x="640" y="140" width="250" height="62" rx="10" fill="#14532d" opacity=".55"/><text x="656" y="166" class="t">trend_momentum</text><text x="656" y="186" class="s">EMA · ADX · MACD · RSI · structure</text>
+  <rect x="640" y="212" width="250" height="62" rx="10" fill="#7c2d12" opacity=".55"/><text x="656" y="238" class="t">structure_smc</text><text x="656" y="258" class="s">OB · FVG · sweeps · S/R · BOS</text>
+  <rect x="640" y="284" width="250" height="62" rx="10" fill="#1e3a8a" opacity=".55"/><text x="656" y="310" class="t">mean_reversion</text><text x="656" y="330" class="s">RSI extremes · z-score · VWAP · fib</text>
+  <rect x="640" y="356" width="250" height="62" rx="10" fill="#4c1d95" opacity=".55"/><text x="656" y="382" class="t">volume_risk</text><text x="656" y="402" class="s">volume · OBV · volatility · R:R</text>
+  <text x="640" y="452" class="s">Round 1: independent verdicts</text>
+  <text x="640" y="472" class="s">Round 2: cross-examine + penalties</text>
+  <text x="640" y="492" class="s">Round 3: judge scores → best verdict</text>
+  <text x="640" y="512" class="s" fill="#86efac">conflict → NEUTRAL (no trade)</text>
+
+  <!-- plan / risk -->
+  <text x="950" y="110" class="h">4 · PLAN &amp; RISK</text>
+  <rect x="950" y="122" width="290" height="190" class="box"/>
+  <text x="966" y="150" class="t">capital.py</text><text x="966" y="170" class="s">position size · Kelly · risk of ruin</text><text x="966" y="188" class="s">drawdown ladder · heat</text>
+  <text x="966" y="226" class="t">portfolio.py</text><text x="966" y="246" class="s">correlation · risk parity</text><text x="966" y="264" class="s">VaR / ES · stress tests</text>
+  <text x="966" y="296" class="s">rule: risk 0.5-1% per trade</text>
+  <rect x="950" y="330" width="290" height="202" class="box"/>
+  <text x="966" y="358" class="t">risk_engine.py</text><text x="966" y="378" class="s">daily / weekly loss lock</text><text x="966" y="396" class="s">overtrading · revenge-trade detection</text><text x="966" y="414" class="s">kill switch · drawdown ladder</text>
+  <text x="966" y="452" class="t">backtest_pro · optimize</text><text x="966" y="472" class="s">costs · walk-forward · Monte Carlo</text><text x="966" y="490" class="s">IS/OOS parameter lab</text>
+
+  <!-- execution row -->
+  <text x="40" y="590" class="h">5 · EXECUTION</text>
+  <rect x="40" y="602" width="290" height="70" class="box"/><text x="56" y="630" class="t">broker.py</text><text x="56" y="650" class="s">paper broker · MetaTrader 5 orders</text>
+  <rect x="350" y="602" width="240" height="70" class="box"/><text x="366" y="630" class="t">bot.py</text><text x="366" y="650" class="s">auto-trader: dry-run → live</text>
+  <rect x="610" y="602" width="280" height="70" class="box"/><text x="626" y="630" class="t">tv_webhook.py</text><text x="626" y="650" class="s">TradingView alerts → orders</text>
+  <rect x="910" y="602" width="330" height="70" class="box"/><text x="926" y="630" class="t">journal.py · report.py · notify.py</text><text x="926" y="650" class="s">trade log · HTML report · Telegram/Discord/email</text>
+
+  <!-- arrows -->
+  <line x1="262" y1="250" x2="316" y2="250" class="a"/>
+  <line x1="572" y1="250" x2="616" y2="250" class="a"/>
+  <line x1="912" y1="216" x2="946" y2="216" class="a"/>
+  <line x1="1095" y1="560" x2="1095" y2="598" class="a"/>
+  <line x1="770" y1="636" x2="906" y2="636" class="a" stroke-dasharray="0"/>
+  <!-- loop -->
+  <path d="M1095 672 C 1095 698, 60 698, 60 672" fill="none" stroke="#22c55e" stroke-width="2" stroke-dasharray="6 5"/>
+  <text x="470" y="696" font-size="12" fill="#22c55e">learning loop: stop-loss post-mortem → lessons → practice on old data → agent weights</text>
+</svg>

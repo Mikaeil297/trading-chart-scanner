@@ -1,0 +1,8 @@
+# trading-chart-scanner — runtime dependencies
+# (all analysis scripts use only the Python standard library)
+Pillow>=10.0     # draw_zones.py (image annotation)
+
+# optional extras
+# MetaTrader5  — Windows/Wine only, for live MT5 data + orders
+# tvdatafeed   — TradingView candle download (community package)
+# numpy        — not required

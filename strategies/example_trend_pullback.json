@@ -1,0 +1,12 @@
+{
+  "name": "example_trend_pullback",
+  "description": "Buy pullbacks to EMA20 in an uptrend: EMA stack up, RSI cooled, small distance to EMA20, bullish close.",
+  "style": "trend pullback",
+  "direction": "long",
+  "entry": ["ema20 > ema50", "close > ema200", "rsi < 60", "dist_ema20_atr < 1.0", "close > open"],
+  "filters": ["adx > 18"],
+  "stop": {"mode": "atr", "mult": 1.5},
+  "targets": [{"r": 1.5}, {"r": 3.0}],
+  "min_rr": 1.5,
+  "risk_pct": 1.0
+}

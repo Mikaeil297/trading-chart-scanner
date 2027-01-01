@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to **trading-chart-scanner** are documented here.
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · [Semantic Versioning](https://semver.org/).
+
+## [4.1.0] — 2026-12-31
+
+### Added — learning loop
+- `feedback.py`: stop-loss post-mortems (ask the user **why** the stop hit), user-fault reasons written
+  into the journal, analysis-fault lessons (`lessons.json` / `lessons.md`), user mistake profile,
+  practice on old data (`train`) after the user's permission, calibrated agent weights (`agent_weights.json`).
+- Frozen decision log (`decisions.jsonl`) — past decisions are never rewritten after the outcome is known.
+- `references/learning-loop.md`, SKILL step 9b.
+
+## [4.0.0] — 2026-12-31
+
+### Added — 4-agent debate and the professional toolkit
+- `agents.py`: four analyst personas (trend & momentum, SMC structure, mean reversion, volume & risk),
+  cross-examination with penalties, judge scoring, "conflict → NEUTRAL" rule; LLM sub-agent prompt pack + `vote`.
+- `backtest_pro.py`: next-open entries, costs, full metric set (Sharpe, Sortino, Calmar, SQN, MAE/MFE),
+  walk-forward folds, Monte Carlo. `optimize.py`: parameter lab with IS/OOS split and sensitivity.
+- `portfolio.py`: correlation matrix, risk-parity weights, historical VaR / ES, stress tests.
+- `risk_engine.py`: daily/weekly loss locks, overtrading and revenge-trade detection, drawdown ladder, kill switch.
+- `report.py` (HTML dashboard), `notify.py` (Telegram / Discord / Slack / email).
+- `patterns.py` (zigzag, harmonics, chart patterns, Elliott/Wyckoff read), `mtf.py` (multi-timeframe),
+  `orderflow.py` (delta/CVD, session VWAP), `marketdata.py` (funding, OI, long/short, Fear & Greed, options IV).
+- `datastore.py` (SQLite candle cache), `validate_data.py` (data hygiene), `tests/test_core.py`, `Dockerfile`.
+
+## [3.0.0] — 2026-12-31
+
+### Added — connections and automation
+- `broker.py` (paper broker + MetaTrader 5), `mt5_bridge.py` (MT5 candles → CSV).
+- `tv_webhook.py` (TradingView alert receiver → orders), `tv_data.py` (TradingView candles),
+  `pine/tradingview_alert.pine`, optional Telegram notifications.
+- `bot.py`: risk-guarded auto-trader (dry-run → paper → MT5), break-even, ATR trailing, time stop,
+  daily loss limit, journal + log.
+
+## [2.0.0] — 2026-12-31
+
+### Added
+- 17 analysis styles (`references/analysis-styles.md`), 30-strategy catalogue (`references/strategies.md`).
+- `strategies.py` (16 built-in strategies + user JSON strategies + consensus), `backtest.py`.
+- `capital.py` (position size, Kelly, risk of ruin, drawdown recovery, portfolio heat).
+- User-defined strategies (`references/user-strategies.md`), `extras.py` (VWAP, volume profile, Fibonacci,
+  divergence, candlestick patterns, Donchian, z-score).
+
+## [1.0.0] — 2026-12-31
+
+### Added
+- Initial release: `scan.py` (indicators, S/R zones, FVG, order blocks, 10-point score, trade plan),
+  `draw_zones.py` (chart annotation), `journal.py`, references (playbook, drawing, risk, indicators).

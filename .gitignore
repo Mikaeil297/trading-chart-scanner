@@ -1,0 +1,29 @@
+# runtime state / local data
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.env
+*.db
+market.db
+
+# trading state (never commit account data)
+paper_state.json
+bot_state.json
+bot.log
+trades.csv
+decisions.jsonl
+postmortems.json
+lessons.json
+lessons.md
+agent_weights.json
+training_log.jsonl
+user_profile.json
+tv_alerts.log
+report.html
+agent_briefs/
+data/
+*.csv
+!strategies/*.json
+!configs/*.json

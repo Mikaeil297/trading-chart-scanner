@@ -1,0 +1,10 @@
+{
+  "secret": "CHANGE_ME",
+  "action": "buy",
+  "symbol": "BTCUSDT",
+  "volume": 0.01,
+  "sl": 62000,
+  "tp": 66000,
+  "price": 63500,
+  "comment": "tv alert example"
+}
