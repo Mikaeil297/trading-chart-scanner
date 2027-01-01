@@ -64,8 +64,15 @@ def target_r(spec, default_rr):
 
 
 def simulate(S, sig_fn, spec, rr=1.5, max_bars=60, fee_bps=4.0, slip_bps=2.0, spread_bps=0.0,
-             warmup=60, start=0, end=None):
-    """Run the strategy over bars [start, end). Returns (trades, bars_used)."""
+             warmup=60, start=0, end=None, entry_mode="open", limit_bps=10.0, limit_wait=1):
+    """Run the strategy over bars [start, end). Returns trades.
+
+    entry_mode:
+      "open"  — market-ish entry at the NEXT bar open (default, no look-ahead)
+      "limit" — passive limit order `limit_bps` better than the signal close, filled only if the
+                next `limit_wait` bars trade through that price (skipped otherwise). Better fills
+                reduce cost drag on high-frequency timeframes such as 1h.
+    """
     o, h, l, c = S["o"], S["h"], S["l"], S["c"]
     n = len(c)
     end = n if end is None else min(end, n)
@@ -78,9 +85,22 @@ def simulate(S, sig_fn, spec, rr=1.5, max_bars=60, fee_bps=4.0, slip_bps=2.0, sp
         if not d:
             i += 1
             continue
-        # entry at the NEXT bar open (no look-ahead)
+        # entry at the NEXT bar open (no look-ahead) or with a passive limit order
         j0 = i + 1
-        entry = o[j0]
+        if entry_mode == "limit":
+            lim = c[i] * (1.0 - d * limit_bps / 10000.0)
+            fill = None
+            for jj in range(j0, min(end - 1, j0 + int(limit_wait))):
+                if (d == 1 and l[jj] <= lim) or (d == -1 and h[jj] >= lim):
+                    fill = jj
+                    break
+            if fill is None:
+                i += 1          # limit not filled — no trade
+                continue
+            j0 = fill
+            entry = lim
+        else:
+            entry = o[j0]
         dist = stop_distance(spec, S, j0, entry, d)
         if dist <= 0:
             i += 1
@@ -115,7 +135,7 @@ def simulate(S, sig_fn, spec, rr=1.5, max_bars=60, fee_bps=4.0, slip_bps=2.0, sp
             exit_i, exit_p = j, c[j]
             result = (exit_p - entry) * d / dist - cost_r
             why = "time"
-        trades.append({"side": "LONG" if d == 1 else "SHORT", "entry_bar": j0, "exit_bar": exit_i,
+        trades.append({"side": "LONG" if d == 1 else "SHORT", "entry_bar": j0, "exit_bar": exit_i, "entry_mode": entry_mode,
                        "entry": round(entry, 6), "stop": round(stop, 6), "target": round(target, 6),
                        "exit": round(exit_p, 6), "result": round(result, 3), "reason": why,
                        "mae_r": round(mae, 2), "mfe_r": round(mfe, 2), "bars": exit_i - j0})
@@ -227,6 +247,12 @@ def main():
     ap.add_argument("--folds", type=int, default=1, help="walk-forward folds (>=2 splits data into consecutive parts)")
     ap.add_argument("--mc", type=int, default=1000, help="Monte Carlo simulations (0 = off)")
     ap.add_argument("--dd-limit", type=float, default=20.0, help="drawdown limit %% for Monte Carlo breach probability")
+    ap.add_argument("--entry-mode", choices=["open", "limit"], default="open",
+                    help="open = next bar open (default); limit = passive limit order (needs a pullback to fill)")
+    ap.add_argument("--limit-bps", type=float, default=10.0, help="limit price improvement in bps (entry_mode=limit)")
+    ap.add_argument("--limit-wait", type=int, default=1, help="bars the limit order waits for a fill")
+    ap.add_argument("--cost-report", action="store_true", help="also run with zero costs and print the cost drag")
+    ap.add_argument("--no-regime-filter", action="store_true", help="ignore the ADX market-regime filter (built-ins)")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
 
@@ -245,18 +271,30 @@ def main():
         if a.strategy not in st.BUILTINS:
             raise SystemExit("unknown strategy %r (see strategies.py --list)" % a.strategy)
         fn = st.BUILTINS[a.strategy][1]
-        sig_fn = lambda S, i: fn(S, i)  # noqa: E731
+        if a.no_regime_filter:
+            sig_fn = lambda S, i: fn(S, i)  # noqa: E731
+        else:
+            sig_fn = lambda S, i: fn(S, i) if st.regime_ok(S, i, a.strategy) else {"dir": 0, "strength": 0, "reason": "regime mismatch"}  # noqa: E731
         name = a.strategy
 
     S = st.build_series(o, h, l, c, v)
     n = len(c)
-    kw = dict(rr=a.rr, max_bars=a.max_bars, fee_bps=a.fee_bps, slip_bps=a.slip_bps, spread_bps=a.spread_bps)
+    kw = dict(rr=a.rr, max_bars=a.max_bars, fee_bps=a.fee_bps, slip_bps=a.slip_bps, spread_bps=a.spread_bps,
+              entry_mode=a.entry_mode, limit_bps=a.limit_bps, limit_wait=a.limit_wait)
 
     trades = simulate(S, sig_fn, spec, **kw)
     stt = metrics(trades, a.balance, a.risk_pct, bars_span=n)
     out = {"strategy": name, "file": os.path.basename(a.file), "candles": n, "costs": {
-        "fee_bps": a.fee_bps, "slip_bps": a.slip_bps, "spread_bps": a.spread_bps},
+        "fee_bps": a.fee_bps, "slip_bps": a.slip_bps, "spread_bps": a.spread_bps,
+        "entry_mode": a.entry_mode},
         "stats": stt, "trades": trades}
+
+    if a.cost_report:
+        tr0 = simulate(S, sig_fn, spec, **dict(kw, fee_bps=0.0, slip_bps=0.0, spread_bps=0.0))
+        m0 = metrics(tr0, a.balance, a.risk_pct, bars_span=n)
+        out["cost_report"] = {"zero_cost": m0, "with_cost": stt}
+        out["cost_drag_r_per_trade"] = (round(stt.get("avg_r", 0) - m0.get("avg_r", 0), 3)
+                                        if stt.get("trades") and m0.get("trades") else None)
 
     if a.folds and a.folds >= 2:
         size = n // a.folds
@@ -287,6 +325,17 @@ def main():
         s["exposure_pct"], s["avg_bars"]))
     print("  avg win %.2fR / avg loss %.2fR | MAE %.2fR | MFE %.2fR | best %.2fR / worst %.2fR" % (
         s["avg_win_r"], s["avg_loss_r"], s["avg_mae_r"], s["avg_mfe_r"], s["best_r"], s["worst_r"]))
+    if "cost_report" in out:
+        m0 = out["cost_report"]["zero_cost"]; m1 = stt
+        print("\n  COST REPORT (same trades, costs vs no costs)")
+        print("   without costs: trades %d | avg R %+.3f | total R %+.2f | PF %s" % (
+            m0.get("trades", 0), m0.get("avg_r", 0) or 0, m0.get("total_r", 0) or 0, m0.get("profit_factor")))
+        print("   with costs   : trades %d | avg R %+.3f | total R %+.2f | PF %s" % (
+            m1["trades"], m1["avg_r"], m1["total_r"], m1["profit_factor"]))
+        print("   cost drag    : %+.3f R per trade  (total %+.2f R)  — %s" % (
+            out["cost_drag_r_per_trade"] or 0,
+            (m1["total_r"] - (m0.get("total_r") or 0)),
+            "costs eat most of the edge — use limit entries / lower fees / higher timeframe" if abs(out["cost_drag_r_per_trade"] or 0) > 0.2 else "costs are moderate"))
     if "folds" in out:
         print("\n  WALK-FORWARD STABILITY (each fold is an independent out-of-sample slice)")
         for f in out["folds"]:

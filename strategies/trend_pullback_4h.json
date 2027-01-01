@@ -1,0 +1,11 @@
+{
+  "name": "trend_pullback_4h",
+  "description": "4h uptrend + pullback to EMA20, ADX >= 22, RSI < 58, stop 1.5 ATR, target 2R.",
+  "style": "trend pullback",
+  "direction": "long",
+  "entry": ["ema20 > ema50", "close > ema200", "adx > 22", "rsi < 58", "dist_ema20_atr < 1.0", "close > open"],
+  "filters": ["atr > 0"],
+  "stop": {"mode": "atr", "mult": 1.5},
+  "targets": [{"r": 2.0}],
+  "min_rr": 2.0
+}

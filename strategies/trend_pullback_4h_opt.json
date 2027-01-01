@@ -1,0 +1,11 @@
+{
+  "name": "trend_pullback_4h",
+  "description": "4h uptrend + pullback to EMA20 + ADX and RSI filters + ATR stop (optimize with optimize.py; use 4h/1d data).",
+  "style": "trend pullback",
+  "direction": "long",
+  "entry": ["ema20 > ema50", "close > ema200", "adx > {adx_min}", "rsi < {rsi_max}", "dist_ema20_atr < 1.0", "close > open"],
+  "filters": ["atr > 0"],
+  "stop": {"mode": "atr", "mult": "{stop_mult}"},
+  "targets": [{"r": "{rr}"}],
+  "min_rr": 2.0
+}

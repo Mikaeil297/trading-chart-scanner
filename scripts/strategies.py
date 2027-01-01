@@ -368,6 +368,39 @@ def st_candle_at_level(S, i):
     return _out(0, 0, "no reversal candle")
 
 
+# Market-regime tag per strategy. "trend" strategies only fire when ADX >= adx_trend_threshold,
+# "range" strategies only when ADX < threshold, "any" always. Prevents trend/breakout entries in chop
+# and mean-reversion entries in strong trends (see references/backtest.md, "Regime filter").
+REGIME = {
+    "ema_cross_trend": "trend", "ma_ribbon_pullback": "trend", "trend_pullback_ema20": "trend",
+    "donchian_breakout": "trend", "fib_pullback": "trend", "smc_order_block": "trend", "fvg_retest": "trend",
+    "rsi_mean_reversion": "range", "bollinger_reversion": "range", "stoch_reversal": "range",
+    "vwap_fade": "range", "sr_range_touch": "range",
+    "macd_cross": "any", "liquidity_sweep": "any", "rsi_divergence": "any", "candle_at_level": "any",
+}
+ADX_TREND_THRESHOLD = 20.0
+
+
+def market_regime(S, i, adx_trend_threshold=ADX_TREND_THRESHOLD):
+    """Return 'trend' when ADX(i) >= threshold, 'range' otherwise ('unknown' when ADX missing)."""
+    try:
+        a = S["adx"][i]
+    except (KeyError, IndexError):
+        return "unknown"
+    if a is None:
+        return "unknown"
+    return "trend" if a >= adx_trend_threshold else "range"
+
+
+def regime_ok(S, i, name, adx_trend_threshold=ADX_TREND_THRESHOLD):
+    """True when the strategy's regime tag matches the current market regime."""
+    tag = REGIME.get(name, "any")
+    if tag == "any":
+        return True
+    reg = market_regime(S, i, adx_trend_threshold)
+    return reg == "unknown" or reg == tag
+
+
 BUILTINS = {
     "ema_cross_trend": ("Trend following", st_ema_cross),
     "ma_ribbon_pullback": ("Trend following", st_ma_ribbon),
@@ -464,11 +497,17 @@ def eval_user_spec(spec, S, i):
 #  Public API
 # --------------------------------------------------------------------------- #
 
-def evaluate_all(S, i, user_specs=None, only=None):
-    """Returns list of {name, style, dir, strength, reason}."""
+def evaluate_all(S, i, user_specs=None, only=None, regime_filter=True, adx_trend_threshold=ADX_TREND_THRESHOLD):
+    """Returns list of {name, style, dir, strength, reason}. With regime_filter=True a strategy only fires
+    in its own market regime (ADX >= threshold for trend strategies, ADX < threshold for range strategies)."""
     out = []
+    reg = market_regime(S, i, adx_trend_threshold)
     for name, (style, fn) in BUILTINS.items():
         if only and name not in only:
+            continue
+        if regime_filter and not regime_ok(S, i, name, adx_trend_threshold):
+            out.append({"name": name, "style": style, "dir": 0, "strength": 0,
+                        "reason": "regime mismatch: ADX says %s, strategy needs %s" % (reg, REGIME.get(name, "any"))})
             continue
         r = fn(S, i)
         out.append({"name": name, "style": style, "dir": r["dir"], "strength": r["strength"], "reason": r["reason"]})
@@ -504,14 +543,16 @@ def main():
     ap.add_argument("--user", help="user strategy JSON file")
     ap.add_argument("--user-dir", help="folder with user strategy JSON files")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--no-regime-filter", action="store_true", help="evaluate strategies in every market regime")
+    ap.add_argument("--adx-trend", type=float, default=ADX_TREND_THRESHOLD, help="ADX threshold between ranging and trending")
     ap.add_argument("--list", action="store_true", help="list built-in strategies")
     ap.add_argument("--template", help="write an example user strategy JSON here")
     a = ap.parse_args()
 
     if a.list:
-        print("Built-in strategies:")
+        print("Built-in strategies (regime: trend needs ADX >= %.0f, range needs ADX < %.0f):" % (ADX_TREND_THRESHOLD, ADX_TREND_THRESHOLD))
         for name, (style, _) in BUILTINS.items():
-            print("  %-24s %s" % (name, style))
+            print("  %-24s %-22s regime=%s" % (name, style, REGIME.get(name, "any")))
         return
     if a.template:
         with open(a.template, "w", encoding="utf-8") as fh:
@@ -531,11 +572,7 @@ def main():
         specs += load_user_specs(a.user)
     if a.user_dir:
         specs += load_user_specs(a.user_dir)
-    sigs = evaluate_all(S, i, specs, only=("ema_cross_trend", "ma_ribbon_pullback", "donchian_breakout",
-                                           "trend_pullback_ema20", "rsi_mean_reversion", "bollinger_reversion",
-                                           "macd_cross", "stoch_reversal", "smc_order_block", "fvg_retest",
-                                           "liquidity_sweep", "sr_range_touch", "vwap_fade", "fib_pullback",
-                                           "rsi_divergence", "candle_at_level"))
+    sigs = evaluate_all(S, i, specs, regime_filter=not a.no_regime_filter, adx_trend_threshold=a.adx_trend)
     cons = consensus(sigs)
     symbol = a.symbol or os.path.splitext(os.path.basename(a.file))[0]
 
@@ -544,7 +581,10 @@ def main():
                          indent=1, ensure_ascii=False))
         return
 
-    print("STRATEGY SCAN  %s  %s   price %s  (%d candles)" % (symbol, a.timeframe, c[-1], len(c)))
+    print("STRATEGY SCAN  %s  %s   price %s  (%d candles)   regime=%s (ADX %.1f)%s" % (
+        symbol, a.timeframe, c[-1], len(c), market_regime(S, i, a.adx_trend),
+        (S["adx"][i] if S["adx"][i] is not None else float("nan")),
+        "" if not a.no_regime_filter else "  [regime filter OFF]"))
     print("%-24s %-20s %-6s %-9s %s" % ("STRATEGY", "STYLE", "SIGNAL", "STRENGTH", "WHY"))
     active = 0
     for s in sigs:

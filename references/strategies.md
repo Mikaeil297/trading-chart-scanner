@@ -1,6 +1,10 @@
 # Strategy catalogue — well-known setups
 
 Each strategy lists: idea → market regime → entry rule → stop → target → invalidation.
+
+**Regime filter (v4.3):** every built-in strategy has a regime tag — *trend* strategies only fire when ADX(14) ≥ 20,
+*range* strategies only when ADX < 20, *any* always (see `python3 scripts/strategies.py --list` and the table in
+`references/backtest.md`).
 Names in **bold** are implemented in `scripts/strategies.py` (run them on any OHLCV file, or backtest with
 `scripts/backtest.py --strategy <name>`).
 

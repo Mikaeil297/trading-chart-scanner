@@ -47,7 +47,7 @@ DEFAULTS = {
     "symbols": [],
     "timeframe": "1h",
     "mt5_timeframe": "H1",          # M1 M5 M15 M30 H1 H4 D1
-    "min_score": 5.0,
+    "min_score": 6.5,
     "min_rr": 2.0,
     "rr_target": 2.5,
     "stop_atr": 1.5,

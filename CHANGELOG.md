@@ -3,6 +3,19 @@
 All notable changes to **trading-chart-scanner** are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · [Semantic Versioning](https://semver.org/).
 
+## [4.3.0] — 2026-12-31
+
+### Added — cost-aware & regime-aware analysis
+- **Market-regime filter** (`strategies.py`): every built-in strategy has a regime tag (`trend` needs ADX ≥ 20,
+  `range` needs ADX < 20, `any` always). `evaluate_all` / CLI / `backtest_pro.py` skip strategies in the wrong
+  regime (reason "regime mismatch"); flags `--no-regime-filter`, `--adx-trend N`.
+- **Cost report** (`backtest_pro.py --cost-report`): same trades with vs without costs → cost drag per trade in R.
+- **Limit entries** (`--entry-mode limit --limit-bps 10 --limit-wait 2`): passive limit order instead of next-open.
+- New strategy templates: `strategies/trend_pullback_4h.json` + `strategies/trend_pullback_4h_opt.json`
+  (placeholders ready for `optimize.py`; 4h trend pullback with ADX/RSI filters, ATR stop, 2R target).
+- `bot.py` / config example: `min_score` default raised to 6.5 (only higher-quality signals).
+- Docs: regime filter + cost report + "how much data" guidance in `references/backtest.md` and `SKILL.md`.
+
 ## [4.2.0] — 2026-12-31
 
 ### Changed — higher R:R by design (R:R gate)

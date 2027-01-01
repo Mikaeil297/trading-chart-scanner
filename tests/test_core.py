@@ -108,6 +108,35 @@ class TestStrategies(unittest.TestCase):
         self.assertIn(cons["bias"], ("LONG", "SHORT", "NEUTRAL"))
 
 
+class TestRegimeFilter(unittest.TestCase):
+    def test_regime_filter_blocks_wrong_regime(self):
+        # gentle uptrend = low ADX -> range regime; trend strategies must be blocked
+        t, o, h, l, c, v = synth(260, seed=21, drift=0.0002, vol=0.004)
+        S = st.build_series(o, h, l, c, v)
+        i = len(c) - 1
+        reg = st.market_regime(S, i)
+        sigs = st.evaluate_all(S, i)
+        by = {x["name"]: x for x in sigs}
+        if reg == "range":
+            self.assertEqual(by["ema_cross_trend"]["dir"], 0)
+            self.assertIn("regime mismatch", by["ema_cross_trend"]["reason"])
+        sigs2 = st.evaluate_all(S, i, regime_filter=False)
+        self.assertTrue(all("regime mismatch" not in x["reason"] for x in sigs2))
+        # every builtin has a regime tag
+        self.assertEqual(set(st.REGIME) >= set(st.BUILTINS), True)
+
+    def test_limit_entry_mode_runs(self):
+        t, o, h, l, c, v = synth(320, seed=5, drift=0.002)
+        S = st.build_series(o, h, l, c, v)
+        fn = st.BUILTINS["ema_cross_trend"][1]
+        tr_open = bp.simulate(S, fn, None, rr=2.0)
+        tr_lim = bp.simulate(S, fn, None, rr=2.0, entry_mode="limit", limit_bps=15, limit_wait=2)
+        self.assertIsInstance(tr_open, list)
+        self.assertIsInstance(tr_lim, list)
+        if tr_lim:
+            self.assertEqual(tr_lim[0].get("entry_mode"), "limit")
+
+
 class TestBacktest(unittest.TestCase):
     def test_simulate_and_metrics(self):
         t, o, h, l, c, v = synth(300, seed=5, drift=0.002)

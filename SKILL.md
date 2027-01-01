@@ -1,10 +1,10 @@
 ---
 name: trading-chart-scanner
-description: Scans a trading chart (screenshot image or OHLCV data) with any analysis style — technical, price action, SMC/ICT, Wyckoff, Elliott, harmonic, volume profile, sentiment, fundamental — runs 30 well-known strategies plus the user's own JSON strategies, holds a 4-agent debate (trend & momentum, SMC structure, mean-reversion, volume & risk) that cross-examines wrong claims and scores the best verdict, draws support/resistance, supply/demand, FVG and order blocks on the chart, gives entry, stop, targets, R:R, position size and full capital management, backtests with costs + walk-forward + Monte Carlo, optimises parameters, checks portfolio risk (correlation, VaR, stress), enforces risk guardrails, connects to MetaTrader 5 (data + live orders) and TradingView (webhook alerts + candles), runs risk-guarded auto-trader bots, and learns from stop-losses: a post-mortem asks the user why the stop hit, writes user mistakes into the journal, records analysis mistakes as lessons and (with permission) practises the 4 agents on historical data to recalibrate their weights. Use when the user says "scan this chart", "analyze this chart", "run the 4 agents", "give me a signal", "is this a buy or sell", "R:R too low", "higher reward", "draw the zones", "backtest", "optimize", "connect to MT5", "connect to TradingView", "auto trade", "run the bot", "تحلیل کن", "چارت را اسکن کن", "سیگنال بده", "ناحیه‌ها را رسم کن", "با همه استراتژی‌ها تحلیل کن", "مدیریت سرمایه", "به متاتریدر وصل شو", "اتوماتیک معامله کن", "تمرین کن", "چرا استاپ خورد", "post-mortem", "train the agents", or sends a chart screenshot, a CSV/JSON of candles, or a symbol + timeframe. Works for crypto, forex and stocks.
+description: Scans a trading chart (screenshot image or OHLCV data) with any analysis style — technical, price action, SMC/ICT, Wyckoff, Elliott, harmonic, volume profile, sentiment, fundamental — runs 30 well-known strategies plus the user's own JSON strategies, holds a 4-agent debate (trend & momentum, SMC structure, mean-reversion, volume & risk) that cross-examines wrong claims and scores the best verdict, applies a market-regime filter (ADX: trend strategies only in trends, mean-reversion only in ranges), draws support/resistance, supply/demand, FVG and order blocks on the chart, gives entry, stop, targets, R:R, position size and full capital management, backtests with costs + walk-forward + Monte Carlo, optimises parameters, checks portfolio risk (correlation, VaR, stress), enforces risk guardrails, connects to MetaTrader 5 (data + live orders) and TradingView (webhook alerts + candles), runs risk-guarded auto-trader bots, and learns from stop-losses: a post-mortem asks the user why the stop hit, writes user mistakes into the journal, records analysis mistakes as lessons and (with permission) practises the 4 agents on historical data to recalibrate their weights. Use when the user says "scan this chart", "analyze this chart", "run the 4 agents", "give me a signal", "is this a buy or sell", "R:R too low", "higher reward", "draw the zones", "backtest", "optimize", "connect to MT5", "connect to TradingView", "auto trade", "run the bot", "تحلیل کن", "چارت را اسکن کن", "سیگنال بده", "ناحیه‌ها را رسم کن", "با همه استراتژی‌ها تحلیل کن", "مدیریت سرمایه", "به متاتریدر وصل شو", "اتوماتیک معامله کن", "تمرین کن", "چرا استاپ خورد", "post-mortem", "train the agents", or sends a chart screenshot, a CSV/JSON of candles, or a symbol + timeframe. Works for crypto, forex and stocks.
 metadata:
   author: mikaeil297
   github: https://github.com/mikaeil297
-  version: 4.2.0
+  version: 4.3.0
 ---
 
 # Trading Chart Scanner — v4.1
@@ -94,6 +94,20 @@ macd_hist vol_ratio zscore dist_vwap_atr dist_ema20_atr donchian_high donchian_l
 
 `strategies.py` prints every firing setup, its direction/strength/reason, and a **consensus line** —
 use it as a second opinion, not an oracle.
+
+**Regime filter (v4.3, on by default).** Each built-in strategy has a regime tag (`references/strategies.md`,
+`strategies.py --list`): *trend* strategies (`ema_cross_trend`, `ma_ribbon_pullback`, `trend_pullback_ema20`,
+`donchian_breakout`, `fib_pullback`, `smc_order_block`, `fvg_retest`) only fire when **ADX ≥ 20**; *range*
+strategies (`rsi_mean_reversion`, `bollinger_reversion`, `stoch_reversal`, `vwap_fade`, `sr_range_touch`) only
+when **ADX < 20**; `any` strategies always. Disable with `--no-regime-filter`, tune with `--adx-trend N`.
+Do not report trend/breakout setups in a ranging market (that is where they bleed).
+
+**Costs eat edges (check before believing a strategy).** Run backtests with realistic fees and ask for the
+cost report: `python3 scripts/backtest_pro.py data.csv --strategy X --cost-report --entry-mode limit --limit-bps 10`
+The report shows the same trades with vs without costs and the **cost drag per trade in R**. On 1h, prefer fewer,
+larger setups (swing 4h/1d) and passive limit entries over market entries; high-frequency scalping on 1h is
+usually fee-negative. Use 2–3 years of 4h/1h data (5 years for 1d) and validate with `--folds` (walk-forward),
+`--mc` (Monte Carlo) and `optimize.py` (IS/OOS) — only keep parameters that survive out-of-sample.
 
 ## Step 4 — call the bias (10-point rubric)
 
