@@ -419,8 +419,8 @@ def default_user_spec():
         "entry": ["ema20 > ema50", "close > ema200", "rsi < 55", "dist_ema20_atr < 0.8", "close > open"],
         "filters": ["adx > 18"],
         "stop": {"mode": "atr", "mult": 1.5},
-        "targets": [{"r": 1.5}, {"r": 3.0}],
-        "min_rr": 1.5,
+        "targets": [{"r": 2.0}, {"r": 3.5}],
+        "min_rr": 2.0,
         "risk_pct": 1.0,
     }
 

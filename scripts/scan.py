@@ -392,7 +392,7 @@ def load_any(path):
 #  Analysis
 # --------------------------------------------------------------------------- #
 
-def analyze(symbol, tf, t, o, h, l, c, v, style="swing"):
+def analyze(symbol, tf, t, o, h, l, c, v, style="swing", min_rr=2.0):
     n = len(c)
     if n < 60:
         raise SystemExit("Need at least 60 candles, got %d" % n)
@@ -561,34 +561,69 @@ def analyze(symbol, tf, t, o, h, l, c, v, style="swing"):
     elif short_score >= 5.0 and short_score - long_score >= 1.5:
         bias, score = "SHORT", short_score
 
-    # ---- trade plan -----------------------------------------------------
+    # ---- trade plan (built for R:R quality, v4.2) -------------------------
+    # Rules:
+    #   * entry sits inside the zone, 35 % of the way from the proximal edge
+    #     (better price than the zone middle -> smaller risk, higher R:R)
+    #   * the first target is the first OPPOSING zone that is at least min_rr
+    #     away. A nearer opposing zone that would cap the trade below min_rr
+    #     blocks the trade (status POOR R:R) instead of giving a 1:1 trade.
+    #   * TP2 / TP3 come from further zones or from min_rr multiples.
     plan = None
+    rr_check = None
     if bias in ("LONG", "SHORT"):
         buf = 0.5 * A if style == "swing" else 0.3 * A
+        min_rr = max(1.0, float(min_rr))
         if bias == "LONG":
             ez = near_sup or {"low": price - 0.3 * A, "high": price + 0.05 * A}
             stop = ez["low"] - buf
-            entry_ref = (ez["low"] + ez["high"]) / 2.0
+            depth = ez["high"] - ez["low"]
+            entry_ref = ez["high"] - 0.35 * depth            # 35 % into the zone from the top
             risk = max(entry_ref - stop, A * 0.25)
-            cand = [z for z in res_zones if entry_ref < z["mid"] <= entry_ref + 4.0 * risk]
-            targets = [z["mid"] for z in cand[:3]]
-            mults = [1.5, 2.5, 4.0]
-            while len(targets) < 3:
-                targets.append(entry_ref + risk * mults[len(targets)])
-            tps = sorted(set(round(x, 6) for x in targets))[:3]
-            rrs = [round((tp - entry_ref) / risk, 2) for tp in tps]
+            # opposing zones above the entry, sorted by distance
+            candidates = sorted([(z["mid"], z) for z in res_zones if z["mid"] > entry_ref + 0.1 * risk],
+                                key=lambda t: t[0])
+            first_r = ((candidates[0][0] - entry_ref) / risk) if candidates else None
+            if first_r is not None and first_r < min_rr:
+                # an opposing zone sits in the way closer than min_rr -> no quality trade
+                tps = []
+                rrs = []
+                status_rr = "POOR R:R"
+                rr_note = ("nearest resistance %.4g gives only %.2fR (< %.1fR) — price has to cross it first"
+                           % (candidates[0][0], first_r, min_rr))
+            else:
+                tps = [round(c[0], 6) for c in candidates if (c[0] - entry_ref) / risk <= 6.0][:3]
+                mults = [min_rr, min_rr * 1.6, min_rr * 2.6]
+                while len(tps) < 3:
+                    tps.append(round(entry_ref + risk * mults[len(tps)], 6))
+                tps = sorted(set(tps))[:3]
+                rrs = [round((tp - entry_ref) / risk, 2) for tp in tps]
+                status_rr = None
+                rr_note = None
         else:
             ez = near_res or {"low": price - 0.05 * A, "high": price + 0.3 * A}
             stop = ez["high"] + buf
-            entry_ref = (ez["low"] + ez["high"]) / 2.0
+            depth = ez["high"] - ez["low"]
+            entry_ref = ez["low"] + 0.35 * depth             # 35 % into the zone from the bottom
             risk = max(stop - entry_ref, A * 0.25)
-            cand = [z for z in sup_zones if entry_ref - 4.0 * risk <= z["mid"] < entry_ref]
-            targets = sorted([z["mid"] for z in cand], reverse=True)[:3]
-            mults = [1.5, 2.5, 4.0]
-            while len(targets) < 3:
-                targets.append(entry_ref - risk * mults[len(targets)])
-            tps = sorted(set(round(x, 6) for x in targets), reverse=True)[:3]
-            rrs = [round((entry_ref - tp) / risk, 2) for tp in tps]
+            candidates = sorted([(z["mid"], z) for z in sup_zones if z["mid"] < entry_ref - 0.1 * risk],
+                                key=lambda t: -t[0])
+            first_r = ((entry_ref - candidates[0][0]) / risk) if candidates else None
+            if first_r is not None and first_r < min_rr:
+                tps = []
+                rrs = []
+                status_rr = "POOR R:R"
+                rr_note = ("nearest support %.4g gives only %.2fR (< %.1fR) — price has to cross it first"
+                           % (candidates[0][0], first_r, min_rr))
+            else:
+                tps = [round(c[0], 6) for c in candidates if (entry_ref - c[0]) / risk <= 6.0][:3]
+                mults = [min_rr, min_rr * 1.6, min_rr * 2.6]
+                while len(tps) < 3:
+                    tps.append(round(entry_ref - risk * mults[len(tps)], 6))
+                tps = sorted(set(tps), reverse=True)[:3]
+                rrs = [round((entry_ref - tp) / risk, 2) for tp in tps]
+                status_rr = None
+                rr_note = None
 
         dist_atr = abs(price - entry_ref) / A
         plan = {
@@ -599,14 +634,18 @@ def analyze(symbol, tf, t, o, h, l, c, v, style="swing"):
             "risk_per_unit": round(risk, 6),
             "tp": tps,
             "rr": rrs,
+            "min_rr": round(min_rr, 2),
+            "rr1": rrs[0] if rrs else None,
+            "pass_rr": bool(rrs and rrs[0] >= min_rr),
             "distance_to_entry_atr": round(dist_atr, 2),
-            "status": "AT ENTRY ZONE" if dist_atr <= 0.6 else "WAIT FOR PULLBACK",
+            "status": status_rr or ("AT ENTRY ZONE" if dist_atr <= 0.6 else "WAIT FOR PULLBACK"),
         }
+        if rr_note:
+            plan["rr_note"] = rr_note
+            flags.append(rr_note)
         if dist_atr > 2.0:
             flags.append("Price is %.1f ATR away from the entry zone — do not chase" % dist_atr)
-        if rrs and rrs[0] < 1.0:
-            flags.append("Nearest target is under 1R — skip or wait for a better entry")
-            plan["status"] = "POOR R:R"
+        rr_check = {"min_rr": plan["min_rr"], "rr1": plan["rr1"], "pass": plan["pass_rr"]}
 
     def zone_out(z, kind):
         return {"kind": kind, "low": round(z["low"], 6), "high": round(z["high"], 6),
@@ -655,6 +694,7 @@ def analyze(symbol, tf, t, o, h, l, c, v, style="swing"):
         "bias": bias,
         "confidence": round(score, 1),
         "plan": plan,
+        "rr_check": rr_check,
         "notes_long": notes_long,
         "notes_short": notes_short,
         "flags": flags,
@@ -737,7 +777,14 @@ def report_text(r):
         L.append("PLAN (%s) — %s (price is %s ATR from entry)" % (r["bias"], p["status"], fmt(p["distance_to_entry_atr"], 2)))
         L.append("  Entry zone : %s – %s   (ref %s)" % (fmt(p["entry_low"], 4), fmt(p["entry_high"], 4), fmt(p["entry_ref"], 4)))
         L.append("  Stop loss  : %s   (risk %s)" % (fmt(p["stop"], 4), fmt(p["risk_per_unit"], 4)))
-        L.append("  Targets    : " + " | ".join("TP%d %s (1:%s)" % (i + 1, fmt(tp, 4), fmt(rr, 2) if rr else "—") for i, (tp, rr) in enumerate(zip(p["tp"], p["rr"]))))
+        if p.get("tp"):
+            L.append("  Targets    : " + " | ".join("TP%d %s (1:%s)" % (i + 1, fmt(tp, 4), fmt(rr, 2) if rr else "—") for i, (tp, rr) in enumerate(zip(p["tp"], p["rr"]))))
+        else:
+            L.append("  Targets    : — (blocked by the R:R gate)")
+        if p.get("rr_note"):
+            L.append("  R:R gate   : " + p["rr_note"])
+        elif p.get("pass_rr") is not None:
+            L.append("  R:R gate   : %s (min %.1fR)" % ("PASS" if p["pass_rr"] else "FAIL", p.get("min_rr", 0)))
     else:
         L.append("")
         L.append("PLAN: NO TRADE — no edge; wait for price to reach a marked zone with confirmation.")
@@ -753,10 +800,10 @@ def report_text(r):
 #  Batch / demo
 # --------------------------------------------------------------------------- #
 
-def run_file(path, symbol, tf, style):
+def run_file(path, symbol, tf, style, min_rr=2.0):
     t, o, h, l, c, v = load_any(path)
     sym = symbol or os.path.splitext(os.path.basename(path))[0]
-    return analyze(sym, tf, t, o, h, l, c, v, style)
+    return analyze(sym, tf, t, o, h, l, c, v, style, min_rr)
 
 
 def demo_data(n=400):
@@ -784,6 +831,8 @@ def main():
     ap.add_argument("--symbol", default=None)
     ap.add_argument("--timeframe", default="1h")
     ap.add_argument("--style", choices=["swing", "scalp"], default="swing")
+    ap.add_argument("--min-rr", type=float, default=2.0,
+                    help="minimum reward:risk for a valid plan (default 2.0; plans below it are POOR R:R)")
     ap.add_argument("--json", action="store_true", help="print JSON instead of the text card")
     ap.add_argument("--out", help="also save the JSON result to this file")
     ap.add_argument("--demo", action="store_true", help="run on synthetic data (self-test)")
@@ -791,13 +840,13 @@ def main():
 
     if a.demo:
         t, o, h, l, c, v = demo_data()
-        r = analyze("DEMO", a.timeframe, t, o, h, l, c, v, a.style)
+        r = analyze("DEMO", a.timeframe, t, o, h, l, c, v, a.style, a.min_rr)
     elif a.dir:
         files = sorted(f for f in os.listdir(a.dir) if f.lower().endswith((".csv", ".json")))
         res = []
         for f in files:
             try:
-                r = run_file(os.path.join(a.dir, f), None, a.timeframe, a.style)
+                r = run_file(os.path.join(a.dir, f), None, a.timeframe, a.style, a.min_rr)
                 res.append(r)
             except Exception as e:  # noqa: BLE001
                 print("skip %s: %s" % (f, e), file=sys.stderr)
@@ -809,13 +858,15 @@ def main():
             print("%-16s %-8s %-6s %-5s %-8s %s" % ("SYMBOL", "BIAS", "CONF", "L/S", "TREND", "PLAN"))
             for r in res[:a.top]:
                 p = r["plan"]
-                plan = ("entry %s-%s SL %s TP1 %s" % (fmt(p["entry_low"], 4), fmt(p["entry_high"], 4), fmt(p["stop"], 4), fmt(p["tp"][0], 4))) if p else "-"
-                print("%-16s %-8s %-6s %-5s %-8s %s" % (r["symbol"][:16], r["bias"], fmt(r["confidence"], 1),
-                                                       "%s/%s" % (fmt(r["score_long"], 0), fmt(r["score_short"], 0)),
-                                                       r["trend"], plan))
+                plan = ("entry %s-%s SL %s TP1 %s RR %s" % (fmt(p["entry_low"], 4), fmt(p["entry_high"], 4), fmt(p["stop"], 4),
+                                                            fmt(p["tp"][0], 4) if p.get("tp") else "-",
+                                                            fmt(p.get("rr1"), 2))) if p else "-"
+                print("%-16s %-8s %-6s %-5s %-8s %-6s %s" % (r["symbol"][:16], r["bias"], fmt(r["confidence"], 1),
+                                                             "%s/%s" % (fmt(r["score_long"], 0), fmt(r["score_short"], 0)),
+                                                             r["trend"], (p.get("status") if p else "-"), plan))
         return
     elif a.file:
-        r = run_file(a.file, a.symbol, a.timeframe, a.style)
+        r = run_file(a.file, a.symbol, a.timeframe, a.style, a.min_rr)
     else:
         ap.print_help()
         return

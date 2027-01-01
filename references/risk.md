@@ -26,7 +26,7 @@ Variants:
 
 ## 3. Targets and R:R
 
-- TP1 = nearest opposing zone (≥ 1R, ideally ≥ 1.5R). TP2 = next zone / measured move. TP3 = extension (2.5–4R).
+- TP1 = first opposing zone that is ≥ 2R away (the R:R gate). TP2 = next zone / measured move. TP3 = extension (≥ 2.5R).
 - If TP1 is < 1R away → no trade; the level is in the way.
 - Scale-out example: 50% at TP1, 30% at TP2, 20% runner with stop trailed.
 - RR shown in the signal card is `|TP − entry| / |entry − stop|`, computed from the zone mid.

@@ -1,10 +1,10 @@
 ---
 name: trading-chart-scanner
-description: Scans a trading chart (screenshot image or OHLCV data) with any analysis style — technical, price action, SMC/ICT, Wyckoff, Elliott, harmonic, volume profile, sentiment, fundamental — runs 30 well-known strategies plus the user's own JSON strategies, holds a 4-agent debate (trend & momentum, SMC structure, mean-reversion, volume & risk) that cross-examines wrong claims and scores the best verdict, draws support/resistance, supply/demand, FVG and order blocks on the chart, gives entry, stop, targets, R:R, position size and full capital management, backtests with costs + walk-forward + Monte Carlo, optimises parameters, checks portfolio risk (correlation, VaR, stress), enforces risk guardrails, connects to MetaTrader 5 (data + live orders) and TradingView (webhook alerts + candles), runs risk-guarded auto-trader bots, and learns from stop-losses: a post-mortem asks the user why the stop hit, writes user mistakes into the journal, records analysis mistakes as lessons and (with permission) practises the 4 agents on historical data to recalibrate their weights. Use when the user says "scan this chart", "analyze this chart", "run the 4 agents", "give me a signal", "is this a buy or sell", "draw the zones", "backtest", "optimize", "connect to MT5", "connect to TradingView", "auto trade", "run the bot", "تحلیل کن", "چارت را اسکن کن", "سیگنال بده", "ناحیه‌ها را رسم کن", "با همه استراتژی‌ها تحلیل کن", "مدیریت سرمایه", "به متاتریدر وصل شو", "اتوماتیک معامله کن", "تمرین کن", "چرا استاپ خورد", "post-mortem", "train the agents", or sends a chart screenshot, a CSV/JSON of candles, or a symbol + timeframe. Works for crypto, forex and stocks.
+description: Scans a trading chart (screenshot image or OHLCV data) with any analysis style — technical, price action, SMC/ICT, Wyckoff, Elliott, harmonic, volume profile, sentiment, fundamental — runs 30 well-known strategies plus the user's own JSON strategies, holds a 4-agent debate (trend & momentum, SMC structure, mean-reversion, volume & risk) that cross-examines wrong claims and scores the best verdict, draws support/resistance, supply/demand, FVG and order blocks on the chart, gives entry, stop, targets, R:R, position size and full capital management, backtests with costs + walk-forward + Monte Carlo, optimises parameters, checks portfolio risk (correlation, VaR, stress), enforces risk guardrails, connects to MetaTrader 5 (data + live orders) and TradingView (webhook alerts + candles), runs risk-guarded auto-trader bots, and learns from stop-losses: a post-mortem asks the user why the stop hit, writes user mistakes into the journal, records analysis mistakes as lessons and (with permission) practises the 4 agents on historical data to recalibrate their weights. Use when the user says "scan this chart", "analyze this chart", "run the 4 agents", "give me a signal", "is this a buy or sell", "R:R too low", "higher reward", "draw the zones", "backtest", "optimize", "connect to MT5", "connect to TradingView", "auto trade", "run the bot", "تحلیل کن", "چارت را اسکن کن", "سیگنال بده", "ناحیه‌ها را رسم کن", "با همه استراتژی‌ها تحلیل کن", "مدیریت سرمایه", "به متاتریدر وصل شو", "اتوماتیک معامله کن", "تمرین کن", "چرا استاپ خورد", "post-mortem", "train the agents", or sends a chart screenshot, a CSV/JSON of candles, or a symbol + timeframe. Works for crypto, forex and stocks.
 metadata:
   author: mikaeil297
   github: https://github.com/mikaeil297
-  version: 4.1.0
+  version: 4.2.0
 ---
 
 # Trading Chart Scanner — v4.1
@@ -18,7 +18,7 @@ a library of well-known strategies, **the user's own strategies**, and full capi
 ## Hard rules (apply to every signal)
 
 1. **No trade without a stop.** If a valid stop cannot be placed (no structure) → NO TRADE.
-2. **Minimum R:R 1:1.5.** Below that → NO TRADE or "wait for a better entry".
+2. **Minimum R:R 1:2 (default; configurable with `scan.py --min-rr`).** A plan whose first target is under the gate is marked **POOR R:R** → NO TRADE. Never publish a 1:1 trade.
 3. **Risk 0.5–1 % of account per trade** (never > 2 %). Size it with `scripts/capital.py size` (see `references/capital-management.md`).
 4. **Confirm on a closed candle.** Say whether the setup is "confirmed" or "pending" (needs candle close / retest).
 5. **No chasing.** Price more than ~2 ATR from the entry zone → "WAIT FOR PULLBACK".
@@ -135,7 +135,7 @@ Always report the final verdict, the plan, the surviving reasons, the dissent (i
 Read `references/capital-management.md`:
 
 - **Entry zone** (low–high, not a single price) · **Stop** beyond the zone/swing + buffer (0.5 ATR swing / 0.3 ATR scalp).
-- **Targets** TP1/TP2/TP3 from the next opposing zones; show R:R for each; reject TP1 < 1R.
+- **Targets** TP1/TP2/TP3 from the next opposing zones; show R:R for each; **reject TP1 below the R:R gate (default 2R, `scan.py --min-rr`)**. `scan.py` now returns `plan.rr1`, `plan.pass_rr`, `plan.status = POOR R:R` and `rr_check` — never publish a signal when `pass_rr` is false.
 - **Position size**: `python3 scripts/capital.py size --account 10000 --risk 1 --entry 63500 --stop 62900 --tp 64800 66000`
   (or `--scan scan.json --leverage 5`). Outputs size, notional, margin, max loss, R per target.
 - **Portfolio heat**: `python3 scripts/capital.py heat --file positions.json` (≤ 3–5 % total; correlated = one bucket).

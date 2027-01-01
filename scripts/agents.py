@@ -82,10 +82,10 @@ def _plan_from_scan(ctx, bias):
     price, A = ctx["price"], ctx["atr"]
     d = 1 if bias == "LONG" else -1
     stop = price - d * 1.5 * A
-    t1 = price + d * 1.5 * 1.5 * A
-    t2 = price + d * 2.5 * 1.5 * A
+    t1 = price + d * 2.0 * 1.5 * A          # 2.0R
+    t2 = price + d * 3.2 * 1.5 * A          # 3.2R
     return {"entry": round(price, 6), "stop": round(stop, 6), "targets": [round(t1, 6), round(t2, 6)],
-            "rr": 1.5}
+            "rr": 2.0}
 
 
 # --------------------------------------------------------------------------- #
@@ -331,6 +331,19 @@ def check_plan(plan, bias, price, A=0.0):
         issues.append("no targets")
     if abs(entry - stop) <= 0:
         issues.append("zero risk distance")
+    # R:R quality gate (v4.2): a plan whose first target is below 1.5R is rejected,
+    # below 2.0R loses half a point in the judge scoring.
+    if abs(entry - stop) > 0 and tgs:
+        try:
+            first = float(tgs[0])
+            d = 1 if bias == "LONG" else -1
+            rr = (first - entry) * d / abs(entry - stop)
+            if rr <= 0:
+                issues.append("target is on the wrong side of the entry")
+            elif rr < 1.5:
+                issues.append("R:R %.2f below the 1.5R minimum" % rr)
+        except Exception:  # noqa: BLE001
+            pass
     return issues
 
 
@@ -417,9 +430,25 @@ def judge(ctx, revised):
     shorts = [v for v in revised if v["bias_after"] == "SHORT"]
     neutrals = [v for v in revised if v["bias_after"] == "NEUTRAL"]
 
+    def _rr_bonus(v):
+        # reward plans with a clean R:R (>= 2R) and punish thin ones (< 1.5R)
+        try:
+            p = v.get("plan") or {}
+            rr = p.get("rr")
+            if rr is None:
+                return 0.0
+            rr = float(rr)
+            if rr >= 2.0:
+                return 0.5
+            if rr >= 1.5:
+                return 0.0
+            return -1.0
+        except Exception:  # noqa: BLE001
+            return 0.0
+
     def weight(v):
         agree = sum(1 for o in revised if o["bias_after"] == v["bias_after"] and o is not v)
-        return v["confidence_after"] * weights.get(v["agent"], 1.0) + 0.5 * agree
+        return v["confidence_after"] * weights.get(v["agent"], 1.0) + 0.5 * agree + _rr_bonus(v)
 
     cand = sorted(longs + shorts, key=weight, reverse=True)
     price = ctx["price"]

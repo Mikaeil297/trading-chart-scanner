@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="SKILL.md"><img alt="Version" src="https://img.shields.io/badge/version-4.1.0-2563eb?style=for-the-badge"></a>
+  <a href="SKILL.md"><img alt="Version" src="https://img.shields.io/badge/version-4.2.0-2563eb?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-16a34a?style=for-the-badge"></a>
   <a href="https://www.python.org/"><img alt="Python" src="https://img.shields.io/badge/python-3.10%2B-facc15?style=for-the-badge"></a>
   <img alt="Tests" src="https://img.shields.io/badge/tests-13%20passing-22c55e?style=for-the-badge">
@@ -50,7 +50,7 @@ auditable trading desk in code:
 | 📊 | **17 analysis styles** | Technical, price action, SMC/ICT, supply–demand, Wyckoff, Elliott, harmonic, chart patterns, candlesticks, volume profile/VSA, Fibonacci, divergence, sentiment, on-chain, fundamental/macro, intermarket, quantitative. |
 | 🎯 | **30+ strategies** | 16 built-in and backtestable (`ema_cross_trend`, `donchian_breakout`, `smc_order_block`, `fvg_retest`, `liquidity_sweep`, `vwap_fade`, `fib_pullback`, …) + **your own strategies as simple JSON rules**. |
 | 🖍 | **Draws the zones** | Support/resistance, supply/demand, FVG, order blocks, entry zone, stop, targets — painted back on your chart screenshot. |
-| 💰 | **Capital management** | Position size, R:R, Kelly, risk of ruin (Monte Carlo), drawdown ladder, portfolio heat, correlation, VaR/ES, stress tests. |
+| 💰 | **Capital management** | Position size, **R:R gate ≥ 1:2** (plans below 2R are rejected as POOR R:R), Kelly, risk of ruin (Monte Carlo), drawdown ladder, portfolio heat, correlation, VaR/ES, stress tests. |
 | 🧪 | **Pro backtest** | Next-bar-open entries, fees/slippage/spread, Sharpe/Sortino/Calmar/SQN, MAE/MFE, walk-forward folds, Monte Carlo, **in-sample/out-of-sample optimizer**. |
 | 🛡 | **Risk engine** | Daily/weekly loss lock, overtrading & revenge-trade detection, drawdown ladder, one-command **kill switch**. |
 | 🔌 | **Real connections** | **MetaTrader 5** (candles + live orders), **TradingView** (webhook alerts + candle download), paper broker, auto-trader bot (`dry-run → paper → demo → live`). |
@@ -233,7 +233,7 @@ breakout-retest, chart patterns, Wyckoff spring/upthrust, harmonics, Elliott, fu
   "entry":  ["ema20 > ema50", "close > ema200", "rsi < 55", "close > open"],
   "filters": ["adx > 18"],
   "stop":    {"mode": "atr", "mult": 1.5},
-  "targets": [{"r": 1.5}, {"r": 3.0}]
+  "targets": [{"r": 2.0}, {"r": 3.5}]
 }
 ```
 

@@ -132,7 +132,7 @@ def main():
     ap.add_argument("file")
     ap.add_argument("--strategy", help="built-in strategy name (see strategies.py --list)")
     ap.add_argument("--user", help="user strategy JSON file")
-    ap.add_argument("--rr", type=float, default=1.5, help="target R multiple for built-ins (default 1.5)")
+    ap.add_argument("--rr", type=float, default=2.0, help="target R multiple for built-ins (default 1.5)")
     ap.add_argument("--max-bars", type=int, default=60)
     ap.add_argument("--fee-bps", type=float, default=4.0, help="fee+slip per side in bps (default 4)")
     ap.add_argument("--json", action="store_true")

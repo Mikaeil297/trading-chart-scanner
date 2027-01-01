@@ -71,7 +71,7 @@ def main():
     ap.add_argument("--param", action="append", required=True, help="name=v1,v2,v3 (repeatable)")
     ap.add_argument("--metric", default="avg_r", choices=["avg_r", "total_r", "profit_factor", "win_rate", "sqn", "calmar"])
     ap.add_argument("--is-pct", type=float, default=70.0, help="in-sample percent of bars")
-    ap.add_argument("--rr", type=float, default=1.5)
+    ap.add_argument("--rr", type=float, default=2.0)
     ap.add_argument("--max-bars", type=int, default=60)
     ap.add_argument("--fee-bps", type=float, default=4.0)
     ap.add_argument("--slip-bps", type=float, default=2.0)

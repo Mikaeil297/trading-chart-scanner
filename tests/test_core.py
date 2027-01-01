@@ -73,6 +73,26 @@ class TestScan(unittest.TestCase):
         self.assertIn("volume_profile", r["extra"])
 
 
+class TestRRGate(unittest.TestCase):
+    def test_plan_respects_min_rr(self):
+        t, o, h, l, c, v = synth(250, seed=4)
+        r = scan.analyze("T", "1h", t, o, h, l, c, v, "swing")   # default min_rr = 2.0
+        p = r.get("plan")
+        if p:
+            if p["tp"]:
+                self.assertGreaterEqual(p["rr1"], p["min_rr"])
+                self.assertTrue(p["pass_rr"])
+            else:
+                self.assertEqual(p["status"], "POOR R:R")
+        # impossible gate -> blocked, never a thin 1:1 plan
+        r2 = scan.analyze("T", "1h", t, o, h, l, c, v, "swing", min_rr=50)
+        p2 = r2.get("plan")
+        if p2:
+            self.assertEqual(p2["status"], "POOR R:R")
+            self.assertFalse(p2["pass_rr"])
+            self.assertEqual(p2["tp"], [])
+
+
 class TestStrategies(unittest.TestCase):
     def test_builtins_and_user(self):
         t, o, h, l, c, v = synth(250)

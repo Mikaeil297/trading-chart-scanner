@@ -33,7 +33,7 @@ say so instead of inventing.
 
 ## 4. Trend following & breakout
 - Tools: `ema_cross_trend`, `ma_ribbon_pullback`, `trend_pullback_ema20`, `donchian_breakout`.
-- Check: ADX ≥ 20, volume ≥ 1.3× average on the break, room to the next zone (≥ 1.5R).
+- Check: ADX ≥ 20, volume ≥ 1.3× average on the break, room to the next zone (≥ 2R).
 - Failed breakout = sweep → look for the opposite trade.
 
 ## 5. Mean reversion / range trading

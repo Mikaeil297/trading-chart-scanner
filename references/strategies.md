@@ -11,7 +11,7 @@ Names in **bold** are implemented in `scripts/strategies.py` (run them on any OH
 ### 1. `ema_cross_trend` — EMA 20/50 cross
 - Regime: trending (ADX ≥ 18).
 - Entry: EMA20 crosses EMA50 (within the last 2 bars); better when price is on the EMA200 side of the trend.
-- Stop: 1.5 ATR or the last swing low/high. Target: 1.5R / 3R or the next zone.
+- Stop: 1.5 ATR or the last swing low/high. Target: 2R / 3.5R or the next zone.
 - Invalid: cross fails and price closes back below EMA50.
 
 ### 2. `ma_ribbon_pullback` — EMA stack (20 > 50 > 200)
@@ -57,7 +57,7 @@ Names in **bold** are implemented in `scripts/strategies.py` (run them on any OH
 
 ### 10. `sr_range_touch` — range edges
 - Entry: price reaches a 2+ touch support/resistance zone with a rejection candle.
-- Stop: beyond the zone + 0.5 ATR; target the opposite edge of the range (≥ 1.5R).
+- Stop: beyond the zone + 0.5 ATR; target the opposite edge of the range (≥ 2R).
 - Do not trade the middle of the range.
 
 ### 11. `stoch_reversal` — stochastic cross from OB/OS

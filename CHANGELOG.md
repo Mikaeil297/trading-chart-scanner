@@ -3,6 +3,20 @@
 All notable changes to **trading-chart-scanner** are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · [Semantic Versioning](https://semver.org/).
 
+## [4.2.0] — 2026-12-31
+
+### Changed — higher R:R by design (R:R gate)
+- `scan.py` trade plan rebuilt: entry sits 35 % inside the zone from the proximal edge (better price, smaller
+  risk), and the first target is the first opposing zone that is **at least `--min-rr` (default 2.0R) away**.
+  A nearer opposing zone that would cap the trade below the gate now sets `status = POOR R:R` and blocks the
+  trade instead of emitting a ~1:1 setup. New fields: `plan.rr1`, `plan.pass_rr`, `plan.min_rr`, `plan.rr_note`,
+  `rr_check`, CLI `--min-rr`.
+- `agents.py`: R:R quality gate in `check_plan` (plan with first target < 1.5R is rejected) and a judge bonus
+  for clean R:R (≥ 2R: +0.5; < 1.5R: −1.0). Fallback targets moved to 2.0R / 3.2R.
+- Defaults raised: `bot.py` `min_rr` 2.0, `rr_target` 2.5; `backtest.py`, `backtest_pro.py`, `optimize.py`
+  default `--rr` 2.0; example strategies target 2.0R / 3.5R.
+- Docs (SKILL.md, playbook, capital management, risk, user strategies) updated to the 2R rule.
+
 ## [4.1.0] — 2026-12-31
 
 ### Added — learning loop

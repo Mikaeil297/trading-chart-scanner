@@ -9,7 +9,7 @@ The edge is in the rules, not in the signal. Apply these on every trade and show
 | Risk per trade | **0.5–1 %** of account (never > 2 %) |
 | Total open risk (portfolio heat) | **≤ 3–5 %** of account |
 | Correlated positions | count as **one** bucket (BTC + ETH + SOL longs = one bet) |
-| Minimum R:R | **1:1.5** (prefer 1:2+) |
+| Minimum R:R | **1:2** (hard gate in `scan.py --min-rr`; a plan with TP1 below the gate is POOR R:R → no trade) |
 | Daily loss limit | **−2 R** → stop for the day |
 | Weekly loss limit | **−5 R** → review the journal, reduce size by half |
 | Max drawdown before reducing size | −10 % → halve risk; −20 % → stop and re-test the system |
@@ -53,10 +53,10 @@ Tool: `python3 scripts/capital.py size --account 10000 --risk 1 --entry 63500 --
 
 ## 4. Targets, scaling and trailing
 
-- TP1 = nearest opposing zone (≥ 1R, ideally ≥ 1.5R); TP2 = next zone / measured move; TP3 = extension (2.5–4R).
+- TP1 = the first opposing zone that is at least `min_rr` (default 2R) away; TP2 = next zone / measured move; TP3 = extension (≥ 2.5R). A nearer opposing zone that would cap TP1 below 2R blocks the trade instead of giving a 1:1 setup.
 - Scale out: 50 % at TP1, 30 % at TP2, 20 % runner with the stop trailed behind the last swing.
 - Move the stop to break-even only after TP1 is reached **and** price closes beyond it.
-- Partials must still respect the 1.5R minimum on the whole trade.
+- Partials must still respect the 2R gate on the whole trade.
 
 ## 5. Risk of ruin and drawdown math
 

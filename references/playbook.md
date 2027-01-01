@@ -39,7 +39,7 @@ Rules of thumb:
 ## 4. No-trade filters (any one is enough to stand aside)
 
 - Score < 5 or opposing scores closer than 1.5.
-- R:R to the first target < 1:1.5.
+- R:R to the first target < 1:2 (the R:R gate; override only with `scan.py --min-rr`).
 - Price in the middle of a range / between two zones.
 - ADX < 18 with flat EMA20/50 (chop).
 - Big economic event (CPI, FOMC, NFP, earnings) within the trade's expected holding time.
