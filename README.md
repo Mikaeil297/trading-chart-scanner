@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="SKILL.md"><img alt="Version" src="https://img.shields.io/badge/version-4.4.0-2563eb?style=for-the-badge"></a>
+  <a href="SKILL.md"><img alt="Version" src="https://img.shields.io/badge/version-4.5.0-2563eb?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-16a34a?style=for-the-badge"></a>
   <a href="https://www.python.org/"><img alt="Python" src="https://img.shields.io/badge/python-3.10%2B-facc15?style=for-the-badge"></a>
   <img alt="Tests" src="https://img.shields.io/badge/tests-13%20passing-22c55e?style=for-the-badge">

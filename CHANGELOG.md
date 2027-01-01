@@ -3,6 +3,22 @@
 All notable changes to **trading-chart-scanner** are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · [Semantic Versioning](https://semver.org/).
 
+## [4.5.0] — 2026-12-31
+
+### Added — pooled backtest tool + loop findings
+- `pool_scan.py`: pooled multi-symbol / multi-timeframe backtest. Builds a trade pool once (every firing
+  strategy signal, next-open entry, ATR stop, R target, costs) with filter features (ADX, RSI, EMA200 side,
+  ATR %, volume ratio, distribution to EMA20) and then applies any filter combination instantly
+  (`--filter`, `--folds` chronological confirmation, `--split-date` IS/OOS, `--workers`).
+- O(1) strategy evaluation: order blocks / FVGs / S-R zones are precomputed once per series
+  (`_precompute_obs`, `_precompute_fvg`, cached swings) — full 5,480-bar series × 16 strategies now runs
+  ~22 s instead of minutes; the 34-file (138k candles) pool builds in ~4.5 min on 2 cores.
+- New `edge_pro` preset: 1d `fib_pullback` + 4h `rsi_divergence` with EMA200 + ADX ≥ 30, RR 2.0
+  (best expectancy combinations from a 236k-trade pooled study: avg R +0.36 / +0.34, total +377.6R / +275.0R).
+- Documented loop outcome in `references/edge-preset.md`: a robust ≥ 70 % win rate with positive expectancy
+  was not found (RR 2 → 34-48 %, RR 1 → ~50 %, RR 0.5 → ~66 %, best 5-fold min 65.9 %). Win rate is mostly
+  1/(1+RR) arithmetic; prioritise expectancy + the R:R gate.
+
 ## [4.4.0] — 2026-12-31
 
 ### Added — the `edge` preset and Monte-Carlo account simulation (from the 109k-trade study)

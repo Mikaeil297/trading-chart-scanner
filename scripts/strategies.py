@@ -100,7 +100,47 @@ def build_series(o, h, l, c, v):
     S["swings_h"], S["swings_l"] = scan.swings(h, l, 2)
     S["sw_h_idx"] = [p[0] for p in S["swings_h"]]
     S["sw_l_idx"] = [p[0] for p in S["swings_l"]]
+    S["ob_events"] = _precompute_obs(S)
+    S["ob_idx"] = [e["idx"] for e in S["ob_events"]]
+    S["fvg_events"] = _precompute_fvg(S)
+    S["fvg_idx"] = [e["idx"] for e in S["fvg_events"]]
     return S
+
+
+def _precompute_obs(S):
+    """Order-block events (BOS + last opposite candle) in one O(n) pass, causal (no look-ahead)."""
+    o, h, l, c = S["o"], S["h"], S["l"], S["c"]
+    sw_h, sw_l = S["swings_h"], S["swings_l"]
+    idx_h, idx_l = S["sw_h_idx"], S["sw_l_idx"]
+    events = []
+    kh = kl = 0
+    last_sh = last_sl = None
+    for i in range(2, len(c)):
+        while kh < len(sw_h) and idx_h[kh] <= i - 2:
+            last_sh = sw_h[kh][1]; kh += 1
+        while kl < len(sw_l) and idx_l[kl] <= i - 2:
+            last_sl = sw_l[kl][1]; kl += 1
+        prev = c[i - 1]
+        if last_sh is not None and c[i] > last_sh and prev <= last_sh:
+            for j in range(i - 1, max(0, i - 12), -1):
+                if c[j] < o[j]:
+                    events.append({"idx": i, "dir": "bull", "low": l[j], "high": max(o[j], c[j])}); break
+        if last_sl is not None and c[i] < last_sl and prev >= last_sl:
+            for j in range(i - 1, max(0, i - 12), -1):
+                if c[j] > o[j]:
+                    events.append({"idx": i, "dir": "bear", "low": min(o[j], c[j]), "high": h[j]}); break
+    return events
+
+
+def _precompute_fvg(S):
+    h, l = S["h"], S["l"]
+    ev = []
+    for i in range(2, len(h)):
+        if l[i] > h[i - 2]:
+            ev.append({"idx": i, "dir": "bull", "low": h[i - 2], "high": l[i]})
+        if h[i] < l[i - 2]:
+            ev.append({"idx": i, "dir": "bear", "low": h[i], "high": l[i - 2]})
+    return ev
 
 
 def _candle_flags(o, h, l, c, i):
@@ -287,30 +327,38 @@ def st_macd_cross(S, i):
 
 
 def st_smc_order_block(S, i):
-    sh, sl = S["swings_h"], S["swings_l"]
-    obs = scan.find_order_blocks(S["o"][:i + 1], S["h"][:i + 1], S["l"][:i + 1], S["c"][:i + 1], sh, sl, 80)
+    """Price back inside a recent order block (causal list precomputed once per series)."""
+    ev = S.get("ob_events") or []
+    idx = S.get("ob_idx") or []
+    if not ev:
+        return _out(0, 0, "no order block touch")
+    k = bisect.bisect_right(idx, i)          # events formed at or before bar i
     c = S["c"][i]
     A = S["atr"][i] or 1
-    for ob in reversed(obs):
-        if ob["dir"] == "bull" and ob["low"] - 0.2 * A <= c <= ob["high"] + 0.2 * A:
-            return _out(1, 7, "price inside bullish order block %.4g-%.4g" % (ob["low"], ob["high"]))
-        if ob["dir"] == "bear" and ob["low"] - 0.2 * A <= c <= ob["high"] + 0.2 * A:
-            return _out(-1, 7, "price inside bearish order block %.4g-%.4g" % (ob["low"], ob["high"]))
+    for e in reversed(ev[max(0, k - 6):k]):
+        if e["dir"] == "bull" and e["low"] - 0.2 * A <= c <= e["high"] + 0.2 * A:
+            return _out(1, 7, "price inside bullish order block %.4g-%.4g" % (e["low"], e["high"]))
+        if e["dir"] == "bear" and e["low"] - 0.2 * A <= c <= e["high"] + 0.2 * A:
+            return _out(-1, 7, "price inside bearish order block %.4g-%.4g" % (e["low"], e["high"]))
     return _out(0, 0, "no order block touch")
 
 
 def st_fvg_retest(S, i):
-    fv = scan.find_fvg(S["h"][:i + 1], S["l"][:i + 1], 60)
+    """Price back inside a recent fair value gap (gap must be at least 2 bars old)."""
+    ev = S.get("fvg_events") or []
+    idx = S.get("fvg_idx") or []
+    if not ev:
+        return _out(0, 0, "no FVG retest")
+    hi_k = bisect.bisect_right(idx, i - 2)
+    lo_k = bisect.bisect_left(idx, i - 60)
     c = S["c"][i]
     A = S["atr"][i] or 1
-    for f in reversed(fv):
-        if f["idx"] >= i:
-            continue
-        inside = f["low"] - 0.1 * A <= c <= f["high"] + 0.1 * A
-        if inside and f["dir"] == "bull":
-            return _out(1, 7, "price back inside bullish FVG %.4g-%.4g" % (f["low"], f["high"]))
-        if inside and f["dir"] == "bear":
-            return _out(-1, 7, "price back inside bearish FVG %.4g-%.4g" % (f["low"], f["high"]))
+    for e in reversed(ev[lo_k:hi_k]):
+        inside = e["low"] - 0.1 * A <= c <= e["high"] + 0.1 * A
+        if inside and e["dir"] == "bull":
+            return _out(1, 7, "price back inside bullish FVG %.4g-%.4g" % (e["low"], e["high"]))
+        if inside and e["dir"] == "bear":
+            return _out(-1, 7, "price back inside bearish FVG %.4g-%.4g" % (e["low"], e["high"]))
     return _out(0, 0, "no FVG retest")
 
 
@@ -329,15 +377,20 @@ def st_liquidity_sweep(S, i):
 
 
 def st_sr_range(S, i):
-    """Support/resistance touch using clustered swing zones (last 150 bars)."""
+    """Support/resistance touch using clustered swing zones (cached swings within the last 150 bars)."""
     if i < 30:
         return _out(0, 0, "not enough data")
-    h, l, c = S["h"][:i + 1], S["l"][:i + 1], S["c"][:i + 1]
     A = S["atr"][i] or 1
-    sh, sl = scan.swings(h, l, 2)
+    idx_h, idx_l = S.get("sw_h_idx") or [], S.get("sw_l_idx") or []
+    kh_hi = bisect.bisect_right(idx_h, i - 2); kh_lo = bisect.bisect_left(idx_h, i - 150)
+    kl_hi = bisect.bisect_right(idx_l, i - 2); kl_lo = bisect.bisect_left(idx_l, i - 150)
+    sh = S["swings_h"][kh_lo:kh_hi]
+    sl = S["swings_l"][kl_lo:kl_hi]
+    if not sh and not sl:
+        return _out(0, 0, "no swings in range")
     sup = scan.cluster_zones([(p, j) for j, p in sl], A * 0.7)
     res = scan.cluster_zones([(p, j) for j, p in sh], A * 0.7)
-    px = c[-1]
+    px = S["c"][i]
     for z in sup:
         if z["touches"] >= 2 and z["low"] - 0.3 * A <= px <= z["high"] + 0.3 * A:
             return _out(1, 6 + min(2, z["touches"] - 2), "price at %d-touch support %.4g-%.4g" % (z["touches"], z["low"], z["high"]))

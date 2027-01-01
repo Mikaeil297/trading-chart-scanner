@@ -25,6 +25,7 @@ import datastore  # noqa: E402
 import feedback  # noqa: E402
 import preset as pst  # noqa: E402
 import mc_accounts  # noqa: E402
+import pool_scan  # noqa: E402
 
 
 def synth(n=300, seed=11, drift=0.0008, vol=0.012, start=100.0):
@@ -168,6 +169,21 @@ class TestEdgePreset(unittest.TestCase):
         self.assertEqual(r["n"], 200)
         self.assertAlmostEqual(r["median_final"], 1000.0, delta=200.0)
         self.assertGreaterEqual(r["pct_profit"] + r["pct_loss"], 99.0)
+
+
+class TestPoolScan(unittest.TestCase):
+    def test_apply_filter_and_summarize(self):
+        trades = [
+            {"tf": "1d", "strategy": "fib_pullback", "side": "LONG", "ema200_up": True, "adx": 31, "rsi": 55, "atr_pct": 2.0, "vol_ratio": 1.1, "dist_ema20": 0.5, "year": 2024, "time": "2024-01-01", "r": 2.0, "symbol": "X"},
+            {"tf": "1d", "strategy": "fib_pullback", "side": "SHORT", "ema200_up": True, "adx": 31, "rsi": 45, "atr_pct": 2.0, "vol_ratio": 1.1, "dist_ema20": -0.5, "year": 2024, "time": "2024-01-02", "r": -1.0, "symbol": "X"},
+            {"tf": "4h", "strategy": "rsi_divergence", "side": "LONG", "ema200_up": False, "adx": 18, "rsi": 50, "atr_pct": 1.0, "vol_ratio": 0.5, "dist_ema20": 0.1, "year": 2023, "time": "2023-01-01", "r": 2.0, "symbol": "Y"},
+        ]
+        sel = pool_scan.apply_filter(trades, {"ema200": True, "adx_min": 25, "tfs": ["1d"]})
+        self.assertEqual(len(sel), 1)
+        self.assertEqual(sel[0]["r"], 2.0)
+        sm = pool_scan.summarize(sel)
+        self.assertEqual(sm["win_rate"], 100.0)
+        self.assertEqual(sm["avg_r"], 2.0)
 
 
 class TestBacktest(unittest.TestCase):

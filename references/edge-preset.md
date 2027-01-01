@@ -84,3 +84,33 @@ python3 scripts/bot.py --config bot_config.json --once
 3. `mc_accounts.py --accounts 5000 --risk 0.5 --trades 50,200,500` — keep the version where
    P(drawdown ≥ 20 %) is small.
 4. Only then: dry-run → paper → demo MT5 → live with 0.5 % risk.
+
+## Loop results (v4.5, 138k candles / 236k pooled trades)
+
+An automated improvement loop (pooled backtest on 17 symbols, 1d full history + 4h 2.5 y, EMA200 direction
+filter active in every row) searched for a **win rate ≥ 70 %** configuration:
+
+| Iteration | Change | Pool | Trades | Win rate | Avg R |
+|---|---|---|---|---|---|
+| 0 | baseline `edge` preset, RR 2.0 | all | 235,828 | 34.4 % | −0.022 |
+| 0b | `edge` preset filters | 1d | 18,263 | 34.1 % | −0.017 |
+| 1 | target RR 1.0 | all | 235,828 | 49.5 % | −0.043 |
+| 2 | target RR 0.5 | all | 235,828 | 64.1 % | −0.070 |
+| 2b | RR 0.5 + EMA200 + ADX ≥ 20 | all | 104,322 | 65.9 % | −0.042 |
+| 3 | RR 0.5 + EMA200 + ADX ≥ 30 + `fib_pullback` 1d | 1d | 1,046 | 73.5 % | +0.095 |
+| 4 | 5 chronological folds of that config | 1d | 1,046 | 73.5 % overall | folds: 21, 53, 29, 73, 56 → **fails** |
+
+Conclusion: a robust 70 % win rate was **not reachable** with a positive expectancy. At RR 2 the same pool
+gives 34–48 % win rate; win rate is largely 1/(1+RR) breakeven arithmetic (random ≈ 33 % at 2R, 50 % at 1R,
+66.7 % at 0.5R) and the filters only add a few points. The **best expectancy** combinations found:
+
+| Config (EMA200 + ADX ≥ 30) | Trades | Win rate | Avg R | Total R |
+|---|---|---|---|---|
+| `fib_pullback` 1d (RR 2.0) | 1,046 | 46.5 % | **+0.361** | +377.6 |
+| `rsi_divergence` 4h (RR 2.0) | 810 | 47.8 % | +0.340 | +275.0 |
+| `ema_cross_trend` all TFs (RR 2.0) | 374 | 46.0 % | +0.316 | +118.3 |
+| `rsi_divergence` 4h (RR 1.0, volume ≥ 1x) | 1,730 | 55.4 % | +0.067 | +116.6 (folds 51–60 %, stable) |
+
+These are shipped as the **`edge_pro`** preset (`--preset edge_pro`). Fold stability is mixed — forward-test
+before full size. A 70 % win rate with a positive edge was not found; do not chase the metric — chase
+expectancy (avg R) and keep the R:R gate.

@@ -4,7 +4,7 @@ description: Scans a trading chart (screenshot image or OHLCV data) with any ana
 metadata:
   author: mikaeil297
   github: https://github.com/mikaeil297
-  version: 4.4.0
+  version: 4.5.0
 ---
 
 # Trading Chart Scanner — v4.1
@@ -374,6 +374,7 @@ Suggested order for a full professional analysis:
 - `scripts/feedback.py` — learning loop: frozen decision log, stop-loss post-mortem (user vs analysis), user profile, lessons, practice/train on old data → `agent_weights.json`.
 - `scripts/preset.py` — `edge` preset (1d focus, EMA200 direction, ADX gate, whitelist, excluded debate winners).
 - `scripts/mc_accounts.py` — Monte-Carlo account simulator (5,000 accounts) → CSV + PNG + HTML report.
+- `scripts/pool_scan.py` — pooled multi-symbol/multi-TF backtest (bar-by-bar all strategies, cached trade pool with filter features, `--filter` / `--folds` / `--split-date`); presets include `edge` and `edge_pro`.
 - `references/edge-preset.md` — the 109k-trade study, the preset rules and the validation checklist.
 - `references/learning-loop.md` — the loop, reason codes, permission rule, what training changes.
 - Author: mikaeil297 — https://github.com/mikaeil297

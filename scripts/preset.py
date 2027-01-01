@@ -49,7 +49,30 @@ PRESETS = {
         "max_positions": 3,
         "daily_loss_limit_r": -2.0,
         "notes": "Edge is mostly SHORT in the study sample; LONG needs extra confirmation.",
-    }
+    },
+    # v4.5: highest-expectancy combinations from the 236k-trade pooled backtest (138k candles, 17 symbols, 1d/4h):
+    #   1d  fib_pullback + EMA200 + ADX>=30            -> 1,046 trades, win 46.5%, avg R +0.361, total +377.6R
+    #   4h  rsi_divergence + EMA200 + ADX>=30          ->   810 trades, win 47.8%, avg R +0.340, total +275.0R
+    #   (5-fold chronological win rates are unstable: 21-73% for the 1d leg -> half size until forward-tested)
+    "edge_pro": {
+        "name": "edge_pro_v1",
+        "direction_filter": "ema200",
+        "adx_min": 30.0,
+        "allowed_by_tf": {
+            "1d": ["fib_pullback"],
+            "4h": ["rsi_divergence"],
+            "1h": [],
+        },
+        "exclude_agent_winners": ["mean_reversion"],
+        "require_verdict": False,
+        "min_score": 6.5,
+        "rr": 2.0,
+        "stop_atr": 1.5,
+        "risk_pct": 0.5,
+        "max_positions": 2,
+        "daily_loss_limit_r": -2.0,
+        "notes": "Higher expectancy, lower win rate (~46-48%). Fold stability is mixed — forward-test before full size.",
+    },
 }
 
 
